@@ -1,6 +1,6 @@
 {
   "name": "wit-form",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The fast React form library, with everything built in: Standard Schema (Zod, Valibot, ArkType) and async validation, type-safe field names, field arrays and upload tracking. Every field is a Jotai atom, so typing re-renders only that field.",
   "keywords": [
     "react",

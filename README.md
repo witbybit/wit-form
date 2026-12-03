@@ -668,6 +668,10 @@ pnpm run build     # build to dist/
 pnpm docs:dev      # run the docs site, with live examples, from docs/
 ```
 
+### Releasing
+
+Merging to `main` releases: when `package.json` has a version that isn't on npm yet, the Release workflow publishes it (with npm provenance), tags it and creates a GitHub release from its `CHANGELOG.md` section, and the docs site redeploys. So a PR that changes `src/` bumps the version and adds a changelog entry; CI checks both.
+
 `pnpm-workspace.yaml` turns on pnpm's supply-chain protections: new package versions are only installed once they are 3 days old, installs fail if a package's publish trust gets weaker, and dependency install scripts are blocked unless allowed.
 
 ## License
