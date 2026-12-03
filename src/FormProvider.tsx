@@ -21,6 +21,7 @@ import {
   falseAtom,
   fieldArrayColAtomValueSelectorFamily,
   fieldAtomFamily,
+  fieldAtomOf,
   fieldKey,
   areRowsFromInitialValues,
   fieldSchemaErrorAtom,
@@ -63,7 +64,6 @@ import {
 import {
   type FormAtom,
   type FormGetter,
-  type FormResetter,
   type FormSetter,
   generateFormId,
   type ITransactionInterface,
@@ -206,18 +206,14 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
     ({ set, get }) =>
       () => {
         const initialValues = get(formInitialValuesAtom(formId));
-        const fieldAtom = fieldAtomFamily({
-          ancestors: ancestors ?? [],
-          name,
-          type: 'field',
-          formId,
-        });
-        set(fieldAtom, (val) =>
-          Object.assign({}, val, {
+        const fieldAtom = fieldAtomOf(formId, name, ancestors);
+        set(fieldAtom, (val) => ({
+          ...val,
+          ...({
             validate: fieldValidate,
             initVer: initialValues.version,
-          } as Partial<IFieldAtomValue>)
-        );
+          } as Partial<IFieldAtomValue>),
+        }));
         if (initialValues.values) {
           //TODO: Add field array atoms depending on initial values
           if (!ancestors?.length) {
@@ -248,14 +244,7 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
           !initialValues.settings?.skipUnregister &&
           !ancestors?.length
         ) {
-          reset(
-            fieldAtomFamily({
-              name,
-              ancestors: ancestors ?? [],
-              type: 'field',
-              formId,
-            })
-          );
+          reset(fieldAtomOf(formId, name, ancestors));
         }
       },
     [skipUnregister, name, initialValues, ancestors]
@@ -265,20 +254,22 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
     if (atomValue.initVer < initialValues.version) {
       initializeFieldValue();
     } else if (fieldValidate && !atomValue.validate && !fieldValidateCallback) {
-      setAtomValue((val) =>
-        Object.assign({}, val, {
+      setAtomValue((val) => ({
+        ...val,
+        ...({
           validate: fieldValidate,
-        } as Partial<IFieldAtomValue>)
-      );
+        } as Partial<IFieldAtomValue>),
+      }));
     } else if (
       fieldValidateCallback &&
       atomValue.validate !== fieldValidateCallback
     ) {
-      setAtomValue((val) =>
-        Object.assign({}, val, {
+      setAtomValue((val) => ({
+        ...val,
+        ...({
           validate: fieldValidateCallback,
-        } as Partial<IFieldAtomValue>)
-      );
+        } as Partial<IFieldAtomValue>),
+      }));
     } else if (
       atomValue.initVer === initialValues.version &&
       defaultValue !== undefined
@@ -287,7 +278,7 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
       setAtomValue((val) => {
         // null, '' and 0 are valid values so only if it's undefined, we set it as default value.
         if (val.data === undefined) {
-          return Object.assign({}, val, { data: defaultValue });
+          return { ...val, ...{ data: defaultValue } };
         }
         return val;
       });
@@ -330,7 +321,7 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
           setAtomValue((val) =>
             val.error === error && !val.isValidating
               ? val
-              : Object.assign({}, val, { error, isValidating: false })
+              : { ...val, ...{ error, isValidating: false } }
           );
         }
       };
@@ -343,9 +334,7 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
           : undefined;
         if (isPromiseLike<ValidationResult>(result)) {
           setAtomValue((val) =>
-            val.isValidating
-              ? val
-              : Object.assign({}, val, { isValidating: true })
+            val.isValidating ? val : { ...val, ...{ isValidating: true } }
           );
           result.then(applyError);
         } else {
@@ -357,9 +346,7 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
       }
       if (debounceValidation && debounceValidation > 0) {
         setAtomValue((val) =>
-          val.isValidating
-            ? val
-            : Object.assign({}, val, { isValidating: true })
+          val.isValidating ? val : { ...val, ...{ isValidating: true } }
         );
         debounceTimerRef.current = setTimeout(
           runValidation,
@@ -413,14 +400,15 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
     extraInfo,
     setFieldValue: useCallback(
       (data: D, extraInfo?: E) => {
-        setAtomValue((val) =>
-          Object.assign({}, val, {
+        setAtomValue((val) => ({
+          ...val,
+          ...({
             data,
             extraInfo,
             changed: true,
             pendingError: undefined,
-          } as Partial<IFieldAtomValue>)
-        );
+          } as Partial<IFieldAtomValue>),
+        }));
       },
       [setAtomValue]
     ),
@@ -428,7 +416,7 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
     onBlur: useCallback(
       () =>
         setAtomValue((val) =>
-          val.touched ? val : Object.assign({}, val, { touched: true })
+          val.touched ? val : { ...val, ...{ touched: true } }
         ),
       [setAtomValue]
     ),
@@ -527,12 +515,9 @@ export function useFormContext(params?: { formId?: string }) {
   const defaultFormId = useContext(FormIdContext);
   const formId = overrideFormId ?? defaultFormId;
 
-  /**
-   * This is helpful for setting multiple fields
-   * Please note this does not include field array and it only works for fields without ancestors
-   */
+  /** Sets several fields at once (not field arrays) */
   const setFieldValues = useFormTransaction(
-    ({ set, get }) =>
+    (ops) =>
       (
         fieldValues: {
           ancestors?: IAncestorInput[];
@@ -542,37 +527,13 @@ export function useFormContext(params?: { formId?: string }) {
         }[]
       ) => {
         for (const field of fieldValues) {
-          const initialValues = get(
-            formInitialValuesAtom(formId)
-          ) as InitialValues;
-          const newAtomData = {} as Partial<IFieldAtomValue>;
-          if (field.value !== undefined) {
-            newAtomData.data = field.value;
-            newAtomData.pendingError = undefined;
-          }
-          if (field.extraInfo !== undefined) {
-            newAtomData.extraInfo = field.extraInfo;
-          }
-          const fieldKey: IFormContextFieldInput = {
-            type: 'field',
-            name: field.name,
-            ancestors: field.ancestors ?? [],
-          };
-          set(
-            fieldAtomFamily({
-              ancestors: fieldKey.ancestors ?? [],
-              name: fieldKey.name,
-              type: fieldKey.type,
-              formId,
-            }),
-            (atomValue) => {
-              const updatedAtomData = Object.assign({}, atomValue, newAtomData);
-              // If field has not been mounted, this part will ensure that the setValue is not overridden by old initial values
-              if (initialValues.version > updatedAtomData.initVer) {
-                updatedAtomData.initVer = initialValues.version;
-              }
-              return updatedAtomData;
-            }
+          setFieldData(
+            ops,
+            formId,
+            field.name,
+            field.ancestors,
+            field.value,
+            field.extraInfo
           );
         }
       },
@@ -580,57 +541,32 @@ export function useFormContext(params?: { formId?: string }) {
   );
 
   const setValue = useFormTransaction(
-    ({ set, get, reset }) =>
+    (ops) =>
       (
         key: string | IFormContextFieldInput,
         newValue: { value?: any; extraInfo?: any }
       ) => {
-        const initialValues = get(
-          formInitialValuesAtom(formId)
-        ) as InitialValues;
-        const newAtomData = {} as Partial<IFieldAtomValue>;
-        if (newValue.value !== undefined) {
-          newAtomData.data = newValue.value;
-          newAtomData.pendingError = undefined;
-        }
-        if (newValue.extraInfo !== undefined) {
-          newAtomData.extraInfo = newValue.extraInfo;
-        }
-        const fieldKey: IFormContextFieldInput =
-          typeof key === 'string'
-            ? { type: 'field', name: key, ancestors: [] }
-            : key;
-        // Note that validation will be triggered within the useField hook
-        if (fieldKey.type === 'field') {
-          set(
-            fieldAtomFamily({
-              ancestors: fieldKey.ancestors ?? [],
-              name: fieldKey.name,
-              type: fieldKey.type,
-              formId,
-            }),
-            (atomValue) => {
-              const updatedAtomData = Object.assign({}, atomValue, newAtomData);
-              // If field has not been mounted, this part will ensure that the setValue is not overridden by old initial values
-              if (initialValues.version > updatedAtomData.initVer) {
-                updatedAtomData.initVer = initialValues.version;
-              }
-              return updatedAtomData;
-            }
+        const field: IFormContextFieldInput =
+          typeof key === 'string' ? { type: 'field', name: key } : key;
+        // Validation is triggered by the field's useField
+        if (field.type === 'field') {
+          setFieldData(
+            ops,
+            formId,
+            field.name,
+            field.ancestors,
+            newValue.value,
+            newValue.extraInfo
           );
-        } else if (fieldKey.type === 'field-array') {
+        } else {
           setFieldArrayDataAndExtraInfo(
             formId,
+            { ancestors: field.ancestors ?? [], name: field.name },
             {
-              ancestors: fieldKey.ancestors ?? [],
-              name: fieldKey.name,
-            },
-            {
-              get,
-              set,
-              reset,
+              ...ops,
               // New rows (and their nested arrays) belong to the current initial values, so they never re-initialize from them
-              initialValuesVersion: get(formInitialValuesAtom(formId)).version,
+              initialValuesVersion: ops.get(formInitialValuesAtom(formId))
+                .version,
               dataArr: newValue.value,
               extraInfoArr: newValue.extraInfo,
             }
@@ -645,12 +581,7 @@ export function useFormContext(params?: { formId?: string }) {
       (key: IFormContextFieldInput) => {
         if (key.type === 'field') {
           const fieldAtom = get(
-            fieldAtomFamily({
-              ancestors: key.ancestors ?? [],
-              name: key.name,
-              type: key.type,
-              formId,
-            })
+            fieldAtomOf(formId, key.name, key.ancestors, key.type)
           ) as IFieldAtomValue;
           const initialValuesAtom = get(
             formInitialValuesAtom(formId)
@@ -685,9 +616,8 @@ export function useFormContext(params?: { formId?: string }) {
 
   const getValues = useFormTransaction(
     ({ get }) =>
-      () => {
-        return getFormValues(formId, get);
-      },
+      () =>
+        getFormValues(formId, get),
     [formId]
   );
 
@@ -709,111 +639,24 @@ export function useFormContext(params?: { formId?: string }) {
       (params: IRemoveFieldParams) => {
         for (const fieldName of params.fieldNames) {
           if (typeof fieldName === 'string') {
-            reset(
-              fieldAtomFamily({
-                ancestors: [],
-                formId,
-                name: fieldName,
-                type: 'field',
-              })
-            );
+            reset(fieldAtomOf(formId, fieldName));
           } else {
-            reset(
-              fieldAtomFamily({
-                ancestors: fieldName.ancestors ?? [],
-                formId,
-                name: fieldName.name,
-                type: 'field',
-              })
-            );
+            reset(fieldAtomOf(formId, fieldName.name, fieldName.ancestors));
           }
         }
       },
     [formId]
   );
 
-  function resetDataAtoms(reset: FormResetter) {
-    if (formId) {
-      if (combinedFieldAtomValues?.[formId]?.fields) {
-        for (const field of Object.values(
-          combinedFieldAtomValues[formId]?.fields ?? {}
-        )) {
-          reset(fieldAtomFamily(field.param));
-        }
-        combinedFieldAtomValues[formId].fields = {};
-      }
-
-      if (combinedFieldAtomValues?.[formId]?.fieldArrays) {
-        for (const fieldArray of Object.values(
-          combinedFieldAtomValues[formId]?.fieldArrays ?? {}
-        )) {
-          reset(fieldAtomFamily(fieldArray.param));
-        }
-        combinedFieldAtomValues[formId].fieldArrays = {};
-      }
-    }
-  }
-
   const resetInitialValues = useFormTransaction(
-    ({ set, get, reset }) =>
-      (values?: any, extraInfos?: any) => {
-        resetDataAtoms(reset);
-        set(formPendingAtom(formId), emptyFormPending);
-        const existingVal = get(formInitialValuesAtom(formId));
-        const newValues = values ?? existingVal.values;
-        const newExtraInfos = extraInfos ?? existingVal.extraInfos;
-        set(
-          formInitialValuesAtom(formId),
-          Object.assign({}, existingVal, {
-            values: newValues,
-            extraInfos: newExtraInfos,
-            version: (existingVal.version ?? 0) + 1,
-          })
-        );
-        set(formValuesAtom(formId), {
-          values: newValues,
-          extraInfos: newExtraInfos,
-        });
-      },
+    (ops) => (values?: any, extraInfos?: any) => {
+      applyInitialValues(ops, formId, values, extraInfos);
+    },
     [formId]
   );
 
-  const runValidation = useFormTransaction(
-    ({ get, set }) =>
-      () => {
-        const { values, extraInfos } = getFormValues(formId, get);
-        return validateForm({
-          formId,
-          get,
-          set,
-          values,
-          extraInfos,
-          schema: get(formConfigAtom(formId)).schema,
-        });
-      },
-    [formId]
-  );
-
-  const getValuesAndExtraInfo = useFormTransaction(
-    ({ get }) =>
-      () => {
-        return getFormValues(formId, get);
-      },
-    []
-  );
-
-  /** Validates every field and field array with their sync validators, without submitting */
-  const validateAllFields = useCallback(
-    () => runValidation().errors,
-    [runValidation]
-  );
-
-  /** Validates every field and field array and waits for async validators */
-  const validateAllFieldsAsync = useCallback(async () => {
-    const { errors, collector } = runValidation();
-    await collector.settled();
-    return errors;
-  }, [runValidation]);
+  const { runValidation: _runValidation, ...validationActions } =
+    useValidationActions(formId);
 
   const store = useStore();
   /** Form-level pending work, like a lookup that fills several fields. See useForm's trackPending. */
@@ -831,9 +674,8 @@ export function useFormContext(params?: { formId?: string }) {
     checkIsDirty,
     removeFields,
     resetInitialValues,
-    validateAllFields,
-    validateAllFieldsAsync,
-    getValuesAndExtraInfo,
+    ...validationActions,
+    getValuesAndExtraInfo: getValues,
     trackPending,
     ...useFormErrorActions(formId),
   };
@@ -857,21 +699,21 @@ export function useFieldArray(props: IFieldArrayProps) {
   );
   const validationRunRef = useRef(0);
   const arrayStore = useStore();
-  const fieldArrayAtom = fieldAtomFamily({
-    name,
-    ancestors: ancestors ?? [],
-    type: 'field-array',
+  const fieldArrayAtom = fieldAtomOf(
     formId,
-  }) as unknown as FormAtom<IFieldArrayAtomValue>;
+    name,
+    ancestors,
+    'field-array'
+  ) as unknown as FormAtom<IFieldArrayAtomValue>;
   const initialValues = useAtomValue(formInitialValuesAtom(formId));
   const prevFieldArrayValue = useRef<any>(null);
   const [fieldArrayProps, setFieldArrayProps] = useAtom(
-    fieldAtomFamily({
-      name,
-      ancestors: ancestors ?? [],
-      type: 'field-array',
+    fieldAtomOf(
       formId,
-    }) as unknown as FormAtom<IFieldArrayAtomValue>
+      name,
+      ancestors,
+      'field-array'
+    ) as unknown as FormAtom<IFieldArrayAtomValue>
   );
   // Error from the form-level schema for the array itself, e.g. "Add at least one item"
   const schemaError = useAtomValue(
@@ -890,22 +732,59 @@ export function useFieldArray(props: IFieldArrayProps) {
   });
   // const otherParams = useMultipleWatch({ names: depFields ?? [] })
 
-  const setFieldArrayValue = useFormTransaction(
-    ({ get, set, reset }) =>
-      (fieldValues: any[]) => {
+  // The latest ancestors, so the row functions below stay the same between renders
+  const ancestorsRef = useRef(ancestors);
+  ancestorsRef.current = ancestors;
+
+  /** Adds, updates or replaces rows (append, prepend, insert, update and setFieldArrayValue) */
+  const writeRows = useFormTransaction(
+    (ops) =>
+      (
+        rows: any[],
+        mode?: Parameters<typeof setFieldArrayDataAndExtraInfo>[2]['mode'],
+        extraInfos?: any[]
+      ) =>
         setFieldArrayDataAndExtraInfo(
           formId,
-          { name, ancestors: ancestors ?? [] },
+          { name, ancestors: ancestorsRef.current ?? [] },
           {
-            get,
-            set,
-            reset,
+            ...ops,
             // New rows (and their nested arrays) belong to the current initial values, so they never re-initialize from them
-            initialValuesVersion: get(formInitialValuesAtom(formId)).version,
-            dataArr: fieldValues,
+            initialValuesVersion: ops.get(formInitialValuesAtom(formId))
+              .version,
+            dataArr: rows,
+            extraInfoArr: extraInfos,
+            mode,
           }
-        );
-      }
+        ),
+    [name, formId]
+  );
+  const setFieldArrayValue = useCallback(
+    (rows: any[]) => writeRows(rows),
+    [writeRows]
+  );
+  const append = useCallback(
+    (...rows: any[]) => writeRows(rows, { type: 'insert' }),
+    [writeRows]
+  );
+  const prepend = useCallback(
+    (...rows: any[]) => writeRows(rows, { type: 'insert', rowIndex: 0 }),
+    [writeRows]
+  );
+  const insert = useCallback(
+    (index: number, ...rows: any[]) =>
+      writeRows(rows, { type: 'insert', rowIndex: index }),
+    [writeRows]
+  );
+  /** Replaces the values of the row at `index`, keeping its row id */
+  const update = useCallback(
+    (index: number, row: any, extraInfo?: any) =>
+      writeRows(
+        [row],
+        { type: 'update', rowIndex: index },
+        extraInfo === undefined ? undefined : [extraInfo]
+      ),
+    [writeRows]
   );
 
   // Validates the rows and the fields in them. Failing fields are marked as touched.
@@ -957,14 +836,15 @@ export function useFieldArray(props: IFieldArrayProps) {
       );
       const applyError = (error: ValidationResult) => {
         if (runId === validationRunRef.current) {
-          setFieldArrayProps((d) =>
-            Object.assign({}, d, { error, isValidating: false })
-          );
+          setFieldArrayProps((d) => ({
+            ...d,
+            ...{ error, isValidating: false },
+          }));
         }
       };
       if (isPromiseLike<ValidationResult>(result)) {
         setFieldArrayProps((d) =>
-          d.isValidating ? d : Object.assign({}, d, { isValidating: true })
+          d.isValidating ? d : { ...d, ...{ isValidating: true } }
         );
         result.then(applyError);
       } else {
@@ -994,12 +874,7 @@ export function useFieldArray(props: IFieldArrayProps) {
     ({ get, reset }) =>
       (index: number) => {
         const fieldArrayAtomValue = get(
-          fieldAtomFamily({
-            ancestors: ancestors ?? [],
-            name,
-            type: 'field-array',
-            formId,
-          })
+          fieldAtomOf(formId, name, ancestors, 'field-array')
         ) as IFieldArrayAtomValue;
         let rowIdToClear = fieldArrayAtomValue.rowIds[index];
         if (rowIdToClear !== null) {
@@ -1019,12 +894,7 @@ export function useFieldArray(props: IFieldArrayProps) {
     ({ set, get, reset }) =>
       (index: number | number[]) => {
         const fieldArrayAtomValue = get(
-          fieldAtomFamily({
-            ancestors: ancestors ?? [],
-            name,
-            type: 'field-array',
-            formId,
-          })
+          fieldAtomOf(formId, name, ancestors, 'field-array')
         ) as IFieldArrayAtomValue;
         const rowIdsToRemove = (Array.isArray(index) ? index : [index])
           .map((i) => fieldArrayAtomValue.rowIds[i])
@@ -1041,18 +911,15 @@ export function useFieldArray(props: IFieldArrayProps) {
           );
         }
         set(
-          fieldAtomFamily({
-            ancestors: ancestors ?? [],
-            name,
-            type: 'field-array',
-            formId,
-          }),
-          (existingValue) =>
-            Object.assign({}, existingValue, {
+          fieldAtomOf(formId, name, ancestors, 'field-array'),
+          (existingValue) => ({
+            ...existingValue,
+            ...{
               rowIds: (existingValue as IFieldArrayAtomValue).rowIds.filter(
                 (rowId) => !rowIdsToRemove.includes(rowId)
               ),
-            })
+            },
+          })
         );
       },
     [name, ancestors, formId]
@@ -1070,9 +937,7 @@ export function useFieldArray(props: IFieldArrayProps) {
       (reorder: (rowIds: number[]) => number[] | null) => {
         set(fieldArrayAtom, (existingValue) => {
           const rowIds = reorder([...existingValue.rowIds]);
-          return rowIds
-            ? Object.assign({}, existingValue, { rowIds })
-            : existingValue;
+          return rowIds ? { ...existingValue, ...{ rowIds } } : existingValue;
         });
       },
     [fieldArrayAtom]
@@ -1104,37 +969,11 @@ export function useFieldArray(props: IFieldArrayProps) {
   );
 
   /** Replaces the values of the row at `index`, keeping its row id */
-  const update = useFormTransaction(
-    ({ set, get, reset }) =>
-      (index: number, row: any, extraInfo?: any) => {
-        setFieldArrayDataAndExtraInfo(
-          formId,
-          { name, ancestors: ancestors ?? [] },
-          {
-            get,
-            set,
-            reset,
-            // New rows (and their nested arrays) belong to the current initial values, so they never re-initialize from them
-            initialValuesVersion: get(formInitialValuesAtom(formId)).version,
-            dataArr: [row],
-            extraInfoArr: extraInfo === undefined ? undefined : [extraInfo],
-            mode: { type: 'update', rowIndex: index },
-          }
-        );
-      },
-    [name, ancestors, formId]
-  );
-
   const removeAll = useFormTransaction(
     ({ get, set, reset }) =>
       () => {
         const fieldArrayAtomValue = get(
-          fieldAtomFamily({
-            name,
-            ancestors: ancestors ?? [],
-            type: 'field-array',
-            formId,
-          })
+          fieldAtomOf(formId, name, ancestors, 'field-array')
         ) as IFieldArrayAtomValue;
         const rowIds = fieldArrayAtomValue.rowIds;
         for (const rowId of rowIds) {
@@ -1145,79 +984,14 @@ export function useFieldArray(props: IFieldArrayProps) {
             reset
           );
         }
-        set(
-          fieldAtomFamily({
-            name,
-            ancestors: ancestors ?? [],
-            type: 'field-array',
-            formId,
-          }),
-          Object.assign({}, fieldArrayAtomValue, {
+        set(fieldAtomOf(formId, name, ancestors, 'field-array'), {
+          ...fieldArrayAtomValue,
+          ...{
             rowIds: [],
-          })
-        );
+          },
+        });
       },
     [name, ancestors, formId]
-  );
-
-  const append = useFormTransaction(
-    ({ set, get, reset }) =>
-      (...rows: any[]) => {
-        setFieldArrayDataAndExtraInfo(
-          formId,
-          { name, ancestors: ancestors ?? [] },
-          {
-            get,
-            set,
-            reset,
-            // New rows (and their nested arrays) belong to the current initial values, so they never re-initialize from them
-            initialValuesVersion: get(formInitialValuesAtom(formId)).version,
-            dataArr: rows,
-            mode: { type: 'insert' },
-          }
-        );
-      },
-    [name, fieldNames, formId]
-  );
-
-  const prepend = useFormTransaction(
-    ({ set, get, reset }) =>
-      (...rows: any[]) => {
-        setFieldArrayDataAndExtraInfo(
-          formId,
-          { name, ancestors: ancestors ?? [] },
-          {
-            get,
-            set,
-            reset,
-            // New rows (and their nested arrays) belong to the current initial values, so they never re-initialize from them
-            initialValuesVersion: get(formInitialValuesAtom(formId)).version,
-            dataArr: rows,
-            mode: { type: 'insert', rowIndex: 0 },
-          }
-        );
-      },
-    [name, ancestors, formId]
-  );
-
-  const insert = useFormTransaction(
-    ({ set, get, reset }) =>
-      (index: number, ...rows: any[]) => {
-        setFieldArrayDataAndExtraInfo(
-          formId,
-          { name, ancestors: ancestors ?? [] },
-          {
-            get,
-            set,
-            reset,
-            // New rows (and their nested arrays) belong to the current initial values, so they never re-initialize from them
-            initialValuesVersion: get(formInitialValuesAtom(formId)).version,
-            dataArr: rows,
-            mode: { type: 'insert', rowIndex: index },
-          }
-        );
-      },
-    [fieldArrayProps.rowIds, name, formId]
   );
 
   const initializeFieldArrayValue = useFormTransaction(
@@ -1250,21 +1024,15 @@ export function useFieldArray(props: IFieldArrayProps) {
           values: initialValue ?? [],
           extraInfos: extraInfo ?? [],
         };
-        set(
-          fieldAtomFamily({
-            name,
-            ancestors: ancestors ?? [],
-            type: 'field-array',
-            formId,
-          }),
-          (val) =>
-            Object.assign({}, val, {
-              validate: arrayValidate,
-              fieldNames,
-              initVer: initialValues.version,
-              skipUnregister,
-            } as Partial<IFieldArrayAtomValue>)
-        );
+        set(fieldAtomOf(formId, name, ancestors, 'field-array'), (val) => ({
+          ...val,
+          ...({
+            validate: arrayValidate,
+            fieldNames,
+            initVer: initialValues.version,
+            skipUnregister,
+          } as Partial<IFieldArrayAtomValue>),
+        }));
         if (Array.isArray(initialValue)) {
           setFieldArrayDataAndExtraInfo(
             formId,
@@ -1291,24 +1059,19 @@ export function useFieldArray(props: IFieldArrayProps) {
         const topAncestor = ancestors?.[0];
         if (topAncestor) {
           const topAncestorVal = get(
-            fieldAtomFamily({
-              ancestors: [],
-              name: topAncestor.name,
-              type: 'field-array',
-              formId,
-            })
+            fieldAtomOf(formId, topAncestor.name, [], 'field-array')
           ) as IFieldArrayAtomValue;
           if (topAncestorVal.skipUnregister) {
             // If top field array has skip unregister, then all field arrays/fields below should follow
             return;
           }
         }
-        const fieldArrayAtom = fieldAtomFamily({
-          ancestors: ancestors ?? [],
-          name,
-          type: 'field-array',
+        const fieldArrayAtom = fieldAtomOf(
           formId,
-        });
+          name,
+          ancestors,
+          'field-array'
+        );
         const value = get(fieldArrayAtom);
         const fieldArrayAtomValue = value as IFieldArrayAtomValue;
         if (!skipUnregister && !initialValues.settings?.skipUnregister) {
@@ -1520,12 +1283,13 @@ function trackAtomPending<T, P extends PromiseLike<T>>(
   promise: P
 ): P {
   const id = nextPendingId();
-  store.set(fieldAtom, (val) =>
-    Object.assign({}, val, {
+  store.set(fieldAtom, (val) => ({
+    ...val,
+    ...{
       pendingIds: [...(val.pendingIds ?? []), id],
       pendingError: undefined,
-    })
-  );
+    },
+  }));
   afterSettle(promise, (error) =>
     store.set(fieldAtom, (val) => {
       // Gone after a reset or unregister: the result no longer belongs to this field
@@ -1533,14 +1297,13 @@ function trackAtomPending<T, P extends PromiseLike<T>>(
         return val;
       }
       const pendingIds = val.pendingIds.filter((other) => other !== id);
-      return Object.assign(
-        {},
-        val,
-        { pendingIds: pendingIds.length ? pendingIds : undefined },
-        error !== undefined
+      return {
+        ...val,
+        ...{ pendingIds: pendingIds.length ? pendingIds : undefined },
+        ...(error !== undefined
           ? { pendingError: error, touched: true, validated: true }
-          : {}
-      );
+          : {}),
+      };
     })
   );
   return promise;
@@ -1862,12 +1625,7 @@ function validateForm(params: {
     for (const field of targets) {
       const ancestors = field.ancestors ?? [];
       if (field.type === 'field') {
-        const fieldAtom = fieldAtomFamily({
-          name: field.name,
-          type: 'field',
-          ancestors,
-          formId,
-        });
+        const fieldAtom = fieldAtomOf(formId, field.name, ancestors);
         const fieldData = get(fieldAtom) as IFieldAtomValue;
         if (
           pushPendingError(
@@ -1909,7 +1667,7 @@ function validateForm(params: {
         set(fieldAtomFamily(param), (val) =>
           val.touched && val.validated
             ? val
-            : Object.assign({}, val, { touched: true, validated: true })
+            : { ...val, ...{ touched: true, validated: true } }
         );
         const hasError = errors.some(
           (e) =>
@@ -1939,6 +1697,149 @@ function validateForm(params: {
   return run;
 }
 
+/** Resets every field and field array, and clears the form's schema errors, form errors and pending work */
+function resetFormFields(
+  formId: string,
+  { reset, set }: ITransactionInterface
+) {
+  const combined = combinedFieldAtomValues[formId];
+  if (combined) {
+    for (const { param } of [
+      ...Object.values(combined.fields),
+      ...Object.values(combined.fieldArrays),
+    ]) {
+      reset(fieldAtomFamily(param));
+    }
+    combined.fields = {};
+    combined.fieldArrays = {};
+  }
+  setSchemaErrors(set, formId, emptySchemaErrors);
+  set(formSubmitStateAtom(formId), (s) =>
+    s.formErrors.length ? { ...s, formErrors: [] } : s
+  );
+  // Resetting the field atoms above already dropped their pending work
+  set(formPendingAtom(formId), emptyFormPending);
+}
+
+/**
+ * Replaces the initial values (keeping the current ones where not given) and resets every field to them.
+ * Returns the new initial values version.
+ */
+function applyInitialValues(
+  ops: ITransactionInterface,
+  formId: string,
+  values?: any,
+  extraInfos?: any,
+  settings?: InitialValues['settings']
+) {
+  resetFormFields(formId, ops);
+  const existing = ops.get(formInitialValuesAtom(formId));
+  const version = (existing.version ?? 0) + 1;
+  const newValues = values ?? existing.values;
+  const newExtraInfos = extraInfos ?? existing.extraInfos;
+  ops.set(formInitialValuesAtom(formId), {
+    ...existing,
+    values: newValues,
+    extraInfos: newExtraInfos,
+    version,
+    settings: {
+      skipUnregister:
+        settings?.skipUnregister ?? existing.settings?.skipUnregister,
+      skipUnusedInitialValues:
+        settings?.skipUnusedInitialValues ??
+        existing.settings?.skipUnusedInitialValues,
+    },
+  });
+  ops.set(formValuesAtom(formId), {
+    values: newValues,
+    extraInfos: newExtraInfos,
+  });
+  return version;
+}
+
+/** Sets a field's value and/or extra info from code (undefined leaves it unchanged) */
+function setFieldData(
+  { get, set }: ITransactionInterface,
+  formId: string,
+  name: string,
+  ancestors: IAncestorInput[] | undefined,
+  value: any,
+  extraInfo: any
+) {
+  const { version } = get(formInitialValuesAtom(formId));
+  set(fieldAtomOf(formId, name, ancestors), (atomValue) => ({
+    ...atomValue,
+    ...(value !== undefined ? { data: value, pendingError: undefined } : {}),
+    ...(extraInfo !== undefined ? { extraInfo } : {}),
+    // A field that hasn't mounted yet mustn't overwrite this with older initial values when it does
+    initVer: Math.max(atomValue.initVer, version),
+  }));
+}
+
+/** validateFields, validateAllFields and their async versions, shared by useForm and useFormContext */
+function useValidationActions(formId: string) {
+  const store = useStore();
+  const runValidation = useFormTransaction(
+    ({ get, set }) =>
+      (targets?: IFormContextFieldInput[]) => {
+        const { values, extraInfos } = getFormValues(formId, get);
+        return validateForm({
+          formId,
+          get,
+          set,
+          values,
+          extraInfos,
+          targets,
+          schema: get(formConfigAtom(formId)).schema,
+        });
+      },
+    [formId]
+  );
+
+  const waitForResults = useCallback(
+    async ({ errors, collector }: IFormValidationRun) => {
+      if (collector.hasPending) {
+        const setValidating = (isValidatingSubmit: boolean) =>
+          store.set(formSubmitStateAtom(formId), (s) => ({
+            ...s,
+            isValidatingSubmit,
+          }));
+        setValidating(true);
+        await collector.settled();
+        setValidating(false);
+      }
+      return errors;
+    },
+    [store, formId]
+  );
+
+  const targetsOf = (fieldNames?: (string | IFormContextFieldInput)[]) =>
+    fieldNames?.length ? toTargets(formId, fieldNames) : null;
+
+  return {
+    runValidation,
+    /**
+     * Validates the given fields or field arrays with their sync validators and returns the errors.
+     * Async validators start, and their errors show when they finish. Use validateFieldsAsync to wait for them.
+     */
+    validateFields: (fieldNames?: (string | IFormContextFieldInput)[]) => {
+      const targets = targetsOf(fieldNames);
+      return targets ? runValidation(targets).errors : [];
+    },
+    /** Validates the given fields or field arrays and waits for async validators */
+    validateFieldsAsync: async (
+      fieldNames?: (string | IFormContextFieldInput)[]
+    ) => {
+      const targets = targetsOf(fieldNames);
+      return targets ? waitForResults(runValidation(targets)) : [];
+    },
+    /** Validates every field and field array with their sync validators, without submitting */
+    validateAllFields: () => runValidation().errors,
+    /** Validates every field and field array and waits for async validators, without submitting */
+    validateAllFieldsAsync: () => waitForResults(runValidation()),
+  };
+}
+
 /** setError, clearErrors, setFormErrors and setFocus, shared by useForm and useFormContext */
 function useFormErrorActions(formId: string) {
   const setError = useFormTransaction(
@@ -1947,19 +1848,16 @@ function useFormErrorActions(formId: string) {
         const field: IFormContextFieldInput =
           typeof key === 'string' ? toTargets(formId, [key])[0] : key;
         set(
-          fieldAtomFamily({
-            name: field.name,
-            ancestors: field.ancestors ?? [],
-            type: field.type,
-            formId,
-          }),
-          (val) =>
-            Object.assign({}, val, {
+          fieldAtomOf(formId, field.name, field.ancestors, field.type),
+          (val) => ({
+            ...val,
+            ...{
               error,
               touched: true,
               validated: true,
               isValidating: false,
-            })
+            },
+          })
         );
       },
     [formId]
@@ -1983,10 +1881,13 @@ function useFormErrorActions(formId: string) {
         for (const param of params) {
           set(fieldAtomFamily(param), (val) =>
             val.error || val.pendingError
-              ? Object.assign({}, val, {
-                  error: undefined,
-                  pendingError: undefined,
-                })
+              ? {
+                  ...val,
+                  ...{
+                    error: undefined,
+                    pendingError: undefined,
+                  },
+                }
               : val
           );
         }
@@ -2037,38 +1938,27 @@ function useFormErrorActions(formId: string) {
 
 type FormStateKey = keyof IFormState;
 
-function readFormState(get: FormGetter, formId: string, key: FormStateKey) {
-  switch (key) {
-    case 'isValid':
-      return get(formIsValidAtom(formId));
-    case 'isValidating':
-      return get(formIsValidatingAtom(formId));
-    case 'isPending':
-      return get(formIsPendingAtom(formId));
-    case 'isDirty':
-      return get(formIsDirtyAtom(formId));
-    case 'errors':
-      return get(formErrorsAtom(formId)).errors;
-    default:
-      return get(formSubmitStateAtom(formId))[key];
-  }
+/** The atom behind a formState property. The submit flags all live in one atom. */
+function formStateAtomFor(formId: string, key: FormStateKey) {
+  return key === 'isValid'
+    ? formIsValidAtom(formId)
+    : key === 'isValidating'
+      ? formIsValidatingAtom(formId)
+      : key === 'isPending'
+        ? formIsPendingAtom(formId)
+        : key === 'isDirty'
+          ? formIsDirtyAtom(formId)
+          : key === 'errors'
+            ? formErrorsAtom(formId)
+            : formSubmitStateAtom(formId);
 }
 
-function formStateAtomFor(formId: string, key: FormStateKey) {
-  switch (key) {
-    case 'isValid':
-      return formIsValidAtom(formId);
-    case 'isValidating':
-      return formIsValidatingAtom(formId);
-    case 'isPending':
-      return formIsPendingAtom(formId);
-    case 'isDirty':
-      return formIsDirtyAtom(formId);
-    case 'errors':
-      return formErrorsAtom(formId);
-    default:
-      return formSubmitStateAtom(formId);
-  }
+function readFormState(get: FormGetter, formId: string, key: FormStateKey) {
+  const value: any = get(formStateAtomFor(formId, key) as any);
+  return key === 'errors' ||
+    !['isValid', 'isValidating', 'isPending', 'isDirty'].includes(key)
+    ? value[key]
+    : value;
 }
 
 const formStateKeys: FormStateKey[] = [
@@ -2200,39 +2090,8 @@ export function useForm<Values = any>(props: IFormProps<Values>) {
     return validationFn?.validate;
   });
 
-  function resetDataAtoms(reset: FormResetter, set: FormSetter) {
-    if (formId) {
-      if (combinedFieldAtomValues?.[formId]?.fields) {
-        for (const field of Object.values(
-          combinedFieldAtomValues[formId]?.fields ?? {}
-        )) {
-          reset(fieldAtomFamily(field.param));
-        }
-        combinedFieldAtomValues[formId].fields = {};
-      }
-
-      if (combinedFieldAtomValues?.[formId]?.fieldArrays) {
-        for (const fieldArray of Object.values(
-          combinedFieldAtomValues[formId]?.fieldArrays ?? {}
-        )) {
-          reset(fieldAtomFamily(fieldArray.param));
-        }
-        combinedFieldAtomValues[formId].fieldArrays = {};
-      }
-      setSchemaErrors(set, formId, emptySchemaErrors);
-      set(formSubmitStateAtom(formId), (s) =>
-        s.formErrors.length ? { ...s, formErrors: [] } : s
-      );
-      // Field atoms were reset above, which drops their pending work too
-      set(formPendingAtom(formId), emptyFormPending);
-    }
-  }
-
   const handleReset = useFormTransaction(
-    ({ reset, set }) =>
-      () => {
-        resetDataAtoms(reset, set);
-      },
+    (ops) => () => resetFormFields(formId, ops),
     [formId]
   );
 
@@ -2245,40 +2104,19 @@ export function useForm<Values = any>(props: IFormProps<Values>) {
   }, [handleReset]);
 
   const updateInitialValues = useFormTransaction(
-    ({ set, get, reset }) =>
+    (ops) =>
       (
         values?: any,
-        settings?: {
-          skipUnregister?: boolean;
-          skipUnusedInitialValues?: boolean;
-        },
+        settings?: InitialValues['settings'],
         extraInfos?: any
       ) => {
-        resetDataAtoms(reset, set);
-        const existingVal = get(formInitialValuesAtom(formId));
-        initValuesVer.current = (existingVal.version ?? 0) + 1;
-        const newValues = values ?? existingVal.values;
-        const newExtraInfos = extraInfos ?? existingVal.extraInfos;
-        set(
-          formInitialValuesAtom(formId),
-          Object.assign({}, existingVal, {
-            values: newValues,
-            extraInfos: newExtraInfos,
-            version: (existingVal?.version ?? 0) + 1,
-            settings: {
-              skipUnregister:
-                settings?.skipUnregister ??
-                existingVal.settings?.skipUnregister,
-              skipUnusedInitialValues:
-                settings?.skipUnusedInitialValues ??
-                existingVal.settings?.skipUnusedInitialValues,
-            },
-          })
+        initValuesVer.current = applyInitialValues(
+          ops,
+          formId,
+          values,
+          extraInfos,
+          settings
         );
-        set(formValuesAtom(formId), {
-          values: newValues,
-          extraInfos: newExtraInfos,
-        });
       },
     [formId]
   );
@@ -2372,78 +2210,13 @@ export function useForm<Values = any>(props: IFormProps<Values>) {
     []
   );
 
-  const runValidation = useFormTransaction(
-    ({ get, set }) =>
-      (targets?: IFormContextFieldInput[]) => {
-        const { values, extraInfos } = getFormValues(formId, get);
-        return validateForm({
-          formId,
-          get,
-          set,
-          values,
-          extraInfos,
-          targets,
-          schema,
-        });
-      },
-    [formId, schema]
-  );
-
   const setSubmitState = useCallback(
     (update: Partial<IFormSubmitState>) =>
       store.set(formSubmitStateAtom(formId), (s) => ({ ...s, ...update })),
     [store, formId]
   );
 
-  /**
-   * Validates the given fields or field arrays with their sync validators and returns the errors.
-   * Async validators start, and their errors show when they finish. Use validateFieldsAsync to wait for them.
-   */
-  const validateFields = useCallback(
-    (fieldNames?: (string | IFormContextFieldInput)[]) => {
-      if (!fieldNames?.length) {
-        return [];
-      }
-      return runValidation(toTargets(formId, fieldNames)).errors;
-    },
-    [runValidation, formId]
-  );
-
-  /** Validates the given fields or field arrays and waits for async validators */
-  const validateFieldsAsync = useCallback(
-    async (fieldNames?: (string | IFormContextFieldInput)[]) => {
-      if (!fieldNames?.length) {
-        return [];
-      }
-      const { errors, collector } = runValidation(
-        toTargets(formId, fieldNames)
-      );
-      if (collector.hasPending) {
-        setSubmitState({ isValidatingSubmit: true });
-        await collector.settled();
-        setSubmitState({ isValidatingSubmit: false });
-      }
-      return errors;
-    },
-    [runValidation, formId, setSubmitState]
-  );
-
-  /** Validates every field and field array with their sync validators, without submitting */
-  const validateAllFields = useCallback(
-    () => runValidation().errors,
-    [runValidation]
-  );
-
-  /** Validates every field and field array and waits for async validators, without submitting */
-  const validateAllFieldsAsync = useCallback(async () => {
-    const { errors, collector } = runValidation();
-    if (collector.hasPending) {
-      setSubmitState({ isValidatingSubmit: true });
-      await collector.settled();
-      setSubmitState({ isValidatingSubmit: false });
-    }
-    return errors;
-  }, [runValidation, setSubmitState]);
+  const { runValidation, ...validationActions } = useValidationActions(formId);
 
   const submitNow = useCallback(() => {
     store.set(formSubmitStateAtom(formId), (s) => ({
@@ -2634,10 +2407,7 @@ export function useForm<Values = any>(props: IFormProps<Values>) {
     formState,
     handleReset,
     resetInitialValues,
-    validateFields,
-    validateFieldsAsync,
-    validateAllFields,
-    validateAllFieldsAsync,
+    ...validationActions,
     getValues: getValuesAndExtraInfo,
     trackPending,
     ...useFormErrorActions(formId),

@@ -106,6 +106,26 @@ export interface IAtomFamily<P, A> {
   removeWhere: (predicate: (param: P) => boolean) => void;
 }
 
+/**
+ * Every atom family that has been created. A form's cached atoms are freed through this list, so freeing
+ * them doesn't need to reference (and bundle) families an app never uses.
+ */
+const families = new Set<IAtomFamily<any, any>>();
+
+/** Whether an atom family param belongs to the form: a formId, { formId, ... } or [{ formId, ... }, ...] */
+function isParamOfForm(param: any, formId: string): boolean {
+  return Array.isArray(param)
+    ? param[0]?.formId === formId
+    : param === formId || param?.formId === formId;
+}
+
+/** Frees the cached atoms of a form in every family */
+export function removeFormAtoms(formId: string) {
+  families.forEach((family) =>
+    family.removeWhere((param) => isParamOfForm(param, formId))
+  );
+}
+
 export function atomFamily<P, A extends Atom<any>>(
   name: string,
   createAtom: (param: P, key: string) => A
@@ -131,6 +151,7 @@ export function atomFamily<P, A extends Atom<any>>(
       }
     }
   };
+  families.add(family);
   return family;
 }
 

@@ -1,6 +1,7 @@
 import { atom } from 'jotai';
 import {
   atomFamily,
+  removeFormAtoms,
   atomWithDefault,
   type FormAtom,
   type FormGetter,
@@ -30,17 +31,19 @@ import {
 } from './types';
 import { getPathInObj, isDeepEqual, isUndefined, setPathInObj } from './utils';
 
-export const formValuesAtom = atomFamily('FormValues', (_formId: string) =>
-  atomWithDefault<FinalValues>({ values: {}, extraInfos: {} })
+export const formValuesAtom = /* @__PURE__ */ atomFamily(
+  'FormValues',
+  (_formId: string) =>
+    atomWithDefault<FinalValues>({ values: {}, extraInfos: {} })
 );
 
-export const formPropsOverrideAtom = atomFamily(
+export const formPropsOverrideAtom = /* @__PURE__ */ atomFamily(
   'FormPropsOverride',
   (_formId: string) =>
     atomWithDefault<IFormPropsOverrideAtomValue>({ validate: null })
 );
 
-export const formInitialValuesAtom = atomFamily(
+export const formInitialValuesAtom = /* @__PURE__ */ atomFamily(
   'FormInitialValues',
   (_formId: string) =>
     atomWithDefault<InitialValues>({
@@ -58,7 +61,7 @@ export const formInitialValuesAtom = atomFamily(
  * Incremented whenever any field/field array atom of the form changes.
  * This is used for observing the form values in real-time.
  */
-export const formFieldsVersionAtom = atomFamily(
+export const formFieldsVersionAtom = /* @__PURE__ */ atomFamily(
   'FormFieldsVersion',
   (_formId: string) => atom(0)
 );
@@ -80,7 +83,7 @@ export const combinedFieldAtomValues: {
   };
 } = {};
 
-export const fieldAtomFamily = atomFamily(
+export const fieldAtomFamily = /* @__PURE__ */ atomFamily(
   'FormFields',
   (param: IFieldAtomSelectorInput, key: string) =>
     atomWithDefault<IFieldAtomValue | IFieldArrayAtomValue>(
@@ -133,12 +136,14 @@ export function fieldKey(
   });
 }
 
-export const formConfigAtom = atomFamily('FormConfig', (_formId: string) =>
-  atom<IFormConfig>({
-    mode: 'onTouched',
-    shouldFocusError: true,
-    whilePending: 'wait',
-  })
+export const formConfigAtom = /* @__PURE__ */ atomFamily(
+  'FormConfig',
+  (_formId: string) =>
+    atom<IFormConfig>({
+      mode: 'onTouched',
+      shouldFocusError: true,
+      whilePending: 'wait',
+    })
 );
 
 let lastPendingId = 0;
@@ -156,8 +161,9 @@ export interface IFormPending {
 
 export const emptyFormPending: IFormPending = { ids: [], errors: [] };
 
-export const formPendingAtom = atomFamily('FormPending', (_formId: string) =>
-  atom<IFormPending>(emptyFormPending)
+export const formPendingAtom = /* @__PURE__ */ atomFamily(
+  'FormPending',
+  (_formId: string) => atom<IFormPending>(emptyFormPending)
 );
 
 export const initialSubmitState: IFormSubmitState = {
@@ -169,7 +175,7 @@ export const initialSubmitState: IFormSubmitState = {
   formErrors: [],
 };
 
-export const formSubmitStateAtom = atomFamily(
+export const formSubmitStateAtom = /* @__PURE__ */ atomFamily(
   'FormSubmitState',
   (_formId: string) => atom<IFormSubmitState>(initialSubmitState)
 );
@@ -183,13 +189,13 @@ export interface ISchemaErrors {
 
 export const emptySchemaErrors: ISchemaErrors = { fields: {}, form: [] };
 
-export const formSchemaErrorsAtom = atomFamily(
+export const formSchemaErrorsAtom = /* @__PURE__ */ atomFamily(
   'FormSchemaErrors',
   (_formId: string) => atom<ISchemaErrors>(emptySchemaErrors)
 );
 
 /** The form schema's error for one field (only notifies that field when its own error changes) */
-export const fieldSchemaErrorAtom = atomFamily(
+export const fieldSchemaErrorAtom = /* @__PURE__ */ atomFamily(
   'FieldSchemaError',
   (param: IFieldAtomSelectorInput) => {
     const key = fieldKey(param.name, param.ancestors, param.type);
@@ -209,76 +215,85 @@ interface IFormErrorsSummary {
 }
 
 /** All current errors of a form. Keeps the same object while nothing changes, so subscribers don't re-render. */
-export const formErrorsAtom = atomFamily('FormErrors', (formId: string) => {
-  let prev: IFormErrorsSummary | null = null;
-  return atom((get) => {
-    get(formFieldsVersionAtom(formId));
-    const schemaErrors = get(formSchemaErrorsAtom(formId));
-    const combined = combinedFieldAtomValues[formId];
-    const errors: IFieldError[] = [];
-    let isValidating = false;
-    let isPending = false;
-    const entries = combined
-      ? [
-          ...Object.values(combined.fields),
-          ...Object.values(combined.fieldArrays),
-        ]
-      : [];
-    for (const { atomValue, param } of entries) {
-      if (atomValue.isValidating) {
-        isValidating = true;
+export const formErrorsAtom = /* @__PURE__ */ atomFamily(
+  'FormErrors',
+  (formId: string) => {
+    let prev: IFormErrorsSummary | null = null;
+    return atom((get) => {
+      get(formFieldsVersionAtom(formId));
+      const schemaErrors = get(formSchemaErrorsAtom(formId));
+      const combined = combinedFieldAtomValues[formId];
+      const errors: IFieldError[] = [];
+      let isValidating = false;
+      let isPending = false;
+      const entries = combined
+        ? [
+            ...Object.values(combined.fields),
+            ...Object.values(combined.fieldArrays),
+          ]
+        : [];
+      for (const { atomValue, param } of entries) {
+        if (atomValue.isValidating) {
+          isValidating = true;
+        }
+        if (atomValue.pendingIds?.length) {
+          isPending = true;
+        }
+        const error =
+          atomValue.pendingError ||
+          atomValue.error ||
+          schemaErrors.fields[
+            fieldKey(param.name, param.ancestors, param.type)
+          ];
+        if (error) {
+          errors.push({
+            error,
+            name: param.name,
+            ancestors: param.ancestors,
+            type: param.type,
+          });
+        }
       }
-      if (atomValue.pendingIds?.length) {
-        isPending = true;
+      const next: IFormErrorsSummary = {
+        errors,
+        isValidating,
+        isPending,
+        schemaFormErrors: schemaErrors.form,
+      };
+      if (prev && isDeepEqual(prev, next)) {
+        return prev;
       }
-      const error =
-        atomValue.pendingError ||
-        atomValue.error ||
-        schemaErrors.fields[fieldKey(param.name, param.ancestors, param.type)];
-      if (error) {
-        errors.push({
-          error,
-          name: param.name,
-          ancestors: param.ancestors,
-          type: param.type,
-        });
-      }
-    }
-    const next: IFormErrorsSummary = {
-      errors,
-      isValidating,
-      isPending,
-      schemaFormErrors: schemaErrors.form,
-    };
-    if (prev && isDeepEqual(prev, next)) {
-      return prev;
-    }
-    prev = next;
-    return next;
-  });
-});
+      prev = next;
+      return next;
+    });
+  }
+);
 
-export const formIsValidAtom = atomFamily('FormIsValid', (formId: string) =>
-  atom((get) => {
-    const { errors, schemaFormErrors } = get(formErrorsAtom(formId));
-    return (
-      errors.length === 0 &&
-      schemaFormErrors.length === 0 &&
-      get(formPendingAtom(formId)).errors.length === 0
-    );
-  })
+export const formIsValidAtom = /* @__PURE__ */ atomFamily(
+  'FormIsValid',
+  (formId: string) =>
+    atom((get) => {
+      const { errors, schemaFormErrors } = get(formErrorsAtom(formId));
+      return (
+        errors.length === 0 &&
+        schemaFormErrors.length === 0 &&
+        get(formPendingAtom(formId)).errors.length === 0
+      );
+    })
 );
 
 /** Some field, field array or form-level work tracked with trackPending is still running */
-export const formIsPendingAtom = atomFamily('FormIsPending', (formId: string) =>
-  atom(
-    (get) =>
-      get(formErrorsAtom(formId)).isPending ||
-      get(formPendingAtom(formId)).ids.length > 0
-  )
+export const formIsPendingAtom = /* @__PURE__ */ atomFamily(
+  'FormIsPending',
+  (formId: string) =>
+    atom(
+      (get) =>
+        get(formErrorsAtom(formId)).isPending ||
+        get(formPendingAtom(formId)).ids.length > 0
+    )
 );
 
-export const formIsValidatingAtom = atomFamily(
+export const formIsValidatingAtom = /* @__PURE__ */ atomFamily(
   'FormIsValidating',
   (formId: string) =>
     atom(
@@ -288,53 +303,45 @@ export const formIsValidatingAtom = atomFamily(
     )
 );
 
-export const formIsDirtyAtom = atomFamily('FormIsDirty', (formId: string) =>
-  atom(
-    (get) =>
-      !isDeepEqual(
-        get(formInitialValuesAtom(formId)).values,
-        get(formValuesAtom(formId)).values
-      )
-  )
+export const formIsDirtyAtom = /* @__PURE__ */ atomFamily(
+  'FormIsDirty',
+  (formId: string) =>
+    atom(
+      (get) =>
+        !isDeepEqual(
+          get(formInitialValuesAtom(formId)).values,
+          get(formValuesAtom(formId)).values
+        )
+    )
 );
 
-export const formIsSubmittedAtom = atomFamily(
+export const formIsSubmittedAtom = /* @__PURE__ */ atomFamily(
   'FormIsSubmitted',
   (formId: string) =>
     atom((get) => get(formSubmitStateAtom(formId)).isSubmitted)
 );
 
 /** Used in place of a subscription that isn't needed (hooks must always subscribe to something) */
-export const falseAtom = atom(false);
+export const falseAtom = /* @__PURE__ */ atom(false);
 
-/**
- * Removes all the cached atoms of the form. Should only be used once the form is no longer used anywhere.
- */
-export function removeFormAtoms(formId: string) {
-  const isForm = (id: string) => id === formId;
-  formConfigAtom.removeWhere(isForm);
-  formSubmitStateAtom.removeWhere(isForm);
-  formSchemaErrorsAtom.removeWhere(isForm);
-  formErrorsAtom.removeWhere(isForm);
-  formIsValidAtom.removeWhere(isForm);
-  formIsValidatingAtom.removeWhere(isForm);
-  formPendingAtom.removeWhere(isForm);
-  formIsPendingAtom.removeWhere(isForm);
-  formIsDirtyAtom.removeWhere(isForm);
-  formIsSubmittedAtom.removeWhere(isForm);
-  fieldSchemaErrorAtom.removeWhere((param) => param.formId === formId);
-  formValuesAtom.removeWhere((id) => id === formId);
-  formPropsOverrideAtom.removeWhere((id) => id === formId);
-  formInitialValuesAtom.removeWhere((id) => id === formId);
-  formFieldsVersionAtom.removeWhere((id) => id === formId);
-  fieldAtomFamily.removeWhere((param) => param.formId === formId);
-  fieldArrayColAtomValueSelectorFamily.removeWhere(
-    (param) => param.formId === formId
-  );
-  multipleFieldsSelectorFamily.removeWhere(
-    (params) => !!params.length && params[0].formId === formId
-  );
+/** A row's field, as { name, type } whether it was declared as 'qty' or { name: 'qty', type: 'field' } */
+function childField(field: IChildFieldInfo) {
+  return typeof field === 'string'
+    ? { name: field, type: 'field' as const }
+    : field;
 }
+
+/** The atom of a field (or, with type 'field-array', a field array) */
+export function fieldAtomOf(
+  formId: string,
+  name: string,
+  ancestors?: IAncestorInput[],
+  type: IFieldType = 'field'
+) {
+  return fieldAtomFamily({ ancestors: ancestors ?? [], formId, name, type });
+}
+
+export { removeFormAtoms };
 
 export function getFullObjectPath(
   params: IFieldAtomSelectorInput,
@@ -344,12 +351,7 @@ export function getFullObjectPath(
   let prevAncestors: IAncestorInput[] = [];
   for (const ancestor of params.ancestors) {
     const ancestorValue = get(
-      fieldAtomFamily({
-        formId: params.formId,
-        ancestors: prevAncestors,
-        name: ancestor.name,
-        type: 'field-array',
-      })
+      fieldAtomOf(params.formId, ancestor.name, prevAncestors, 'field-array')
     ) as IFieldArrayAtomValue;
     const rowIndex = ancestorValue.rowIds.indexOf(ancestor.rowId);
     path = path + `${ancestor.name}[${rowIndex}].`;
@@ -370,12 +372,7 @@ export function areRowsFromInitialValues(
 ) {
   return ancestors.every((ancestor, i) => {
     const parent = get(
-      fieldAtomFamily({
-        formId,
-        ancestors: ancestors.slice(0, i),
-        name: ancestor.name,
-        type: 'field-array',
-      })
+      fieldAtomOf(formId, ancestor.name, ancestors.slice(0, i), 'field-array')
     ) as IFieldArrayAtomValue;
     return !!parent.initialRowIds?.includes(ancestor.rowId);
   });
@@ -388,53 +385,25 @@ export function resetFieldArrayRow(
   reset: FormResetter
 ) {
   const fieldArrayValue = get(
-    fieldAtomFamily({
-      ancestors: params.ancestors,
-      name: params.name,
-      type: 'field-array',
-      formId,
-    })
+    fieldAtomOf(formId, params.name, params.ancestors, 'field-array')
   ) as IFieldArrayAtomValue;
   const fieldAncestors = params.ancestors?.length
     ? [...params.ancestors, { name: params.name, rowId: params.rowId }]
     : [{ name: params.name, rowId: params.rowId }];
-  for (const field of fieldArrayValue.fieldNames) {
-    if (typeof field === 'string') {
-      reset(
-        fieldAtomFamily({
-          ancestors: fieldAncestors,
-          name: field,
-          type: 'field',
-          formId,
-        })
-      );
+  for (const { name, type } of fieldArrayValue.fieldNames.map(childField)) {
+    if (type === 'field') {
+      reset(fieldAtomOf(formId, name, fieldAncestors));
     } else {
-      if (field.type === 'field') {
-        reset(
-          fieldAtomFamily({
-            ancestors: fieldAncestors,
-            name: field.name,
-            type: 'field',
-            formId,
-          })
+      const nested = get(
+        fieldAtomOf(formId, name, fieldAncestors, 'field-array')
+      ) as IFieldArrayAtomValue;
+      for (const rowId of nested.rowIds) {
+        resetFieldArrayRow(
+          formId,
+          { ancestors: fieldAncestors, name, rowId },
+          get,
+          reset
         );
-      } else {
-        const fieldArrayValue = get(
-          fieldAtomFamily({
-            ancestors: fieldAncestors,
-            name: field.name,
-            type: 'field-array',
-            formId,
-          })
-        ) as IFieldArrayAtomValue;
-        for (const rowId of fieldArrayValue.rowIds) {
-          resetFieldArrayRow(
-            formId,
-            { ancestors: fieldAncestors, name: field.name, rowId },
-            get,
-            reset
-          );
-        }
       }
     }
   }
@@ -468,13 +437,14 @@ export function validateFieldAtom(
   collector.add(
     runValidator(() => validate(...args)),
     (error) => {
-      set(fieldAtom, (val) =>
-        Object.assign({}, val, {
+      set(fieldAtom, (val) => ({
+        ...val,
+        ...{
           error: error ?? undefined,
           isValidating: false,
           ...(error ? { touched: true, validated: true } : {}),
-        })
-      );
+        },
+      }));
       if (error) {
         onError(error);
       }
@@ -503,12 +473,12 @@ export function getFieldArrayDataAndExtraInfo(
   const data: any[] = [];
   const extraInfo: any = [];
   const errors: IFieldError[] = validationParams?.errors ?? [];
-  const fieldArrayAtom = fieldAtomFamily({
-    ancestors: params.ancestors,
-    name: params.name,
-    type: 'field-array',
+  const fieldArrayAtom = fieldAtomOf(
     formId,
-  });
+    params.name,
+    params.ancestors,
+    'field-array'
+  );
   const fieldArrayAtomValue = get(fieldArrayAtom) as IFieldArrayAtomValue;
   let rowIdx = -1;
   // TODO: Add support for otherParams in field array validation
@@ -522,19 +492,12 @@ export function getFieldArrayDataAndExtraInfo(
       : [{ name, rowId }];
     data.push({});
     extraInfo.push({});
-    const filteredFieldNames = fieldArrayAtomValue.fieldNames.filter(
-      (f) =>
-        !params.fieldNames ||
-        params.fieldNames.indexOf(typeof f === 'string' ? f : f.name) !== -1
-    );
-    for (const field of filteredFieldNames) {
-      if (typeof field === 'string') {
-        const fieldAtom = fieldAtomFamily({
-          name: field,
-          type: 'field',
-          ancestors: fieldAncestors,
-          formId,
-        });
+    for (const field of fieldArrayAtomValue.fieldNames.map(childField)) {
+      if (params.fieldNames && !params.fieldNames.includes(field.name)) {
+        continue;
+      }
+      if (field.type === 'field') {
+        const fieldAtom = fieldAtomOf(formId, field.name, fieldAncestors);
         const fieldValue = get(fieldAtom) as IFieldAtomValue;
         if (isValidation && !skipFieldCheck && set) {
           validateFieldAtom(
@@ -546,67 +509,36 @@ export function getFieldArrayDataAndExtraInfo(
             (error) =>
               errors.push({
                 error,
-                name: field,
+                name: field.name,
                 type: 'field',
                 ancestors: fieldRelativeAncestors,
               })
           );
         }
-        setPathInObj(data[rowIdx], field, fieldValue.data);
-        setPathInObj(extraInfo[rowIdx], field, fieldValue.extraInfo);
+        setPathInObj(data[rowIdx], field.name, fieldValue.data);
+        setPathInObj(extraInfo[rowIdx], field.name, fieldValue.extraInfo);
       } else {
-        if (field.type === 'field') {
-          const fieldAtom = fieldAtomFamily({
-            name: field.name,
-            type: 'field',
-            ancestors: fieldAncestors,
-            formId,
-          });
-          const fieldValue = get(fieldAtom) as IFieldAtomValue;
-          if (isValidation && !skipFieldCheck && set) {
-            validateFieldAtom(
-              fieldAtom,
-              fieldValue.validate,
-              [fieldValue.data],
-              set,
-              collector,
-              (error) =>
-                errors.push({
-                  error,
-                  name: field.name,
-                  type: 'field',
-                  ancestors: fieldRelativeAncestors,
-                })
-            );
-          }
-          setPathInObj(data[rowIdx], field.name, fieldValue.data);
-          setPathInObj(extraInfo[rowIdx], field.name, fieldValue.extraInfo);
-        } else {
-          const {
-            data: fieldData,
-            extraInfo: fieldExtraInfo,
-            errors: fieldErrors,
-          } = getFieldArrayDataAndExtraInfo(
-            formId,
-            {
-              name: field.name,
-              ancestors: fieldAncestors,
-            },
-            get,
-            validationParams
-              ? { ...validationParams, collector, errors }
-              : undefined,
-            fieldRelativeAncestors
-          );
-          if (fieldErrors?.length && fieldErrors !== errors) {
-            errors.push(...fieldErrors);
-          }
-          if (!isUndefined(fieldData)) {
-            setPathInObj(data[rowIdx], field.name, fieldData);
-          }
-          if (!isUndefined(fieldExtraInfo)) {
-            setPathInObj(extraInfo[rowIdx], field.name, fieldExtraInfo);
-          }
+        const {
+          data: fieldData,
+          extraInfo: fieldExtraInfo,
+          errors: fieldErrors,
+        } = getFieldArrayDataAndExtraInfo(
+          formId,
+          { name: field.name, ancestors: fieldAncestors },
+          get,
+          validationParams
+            ? { ...validationParams, collector, errors }
+            : undefined,
+          fieldRelativeAncestors
+        );
+        if (fieldErrors?.length && fieldErrors !== errors) {
+          errors.push(...fieldErrors);
+        }
+        if (!isUndefined(fieldData)) {
+          setPathInObj(data[rowIdx], field.name, fieldData);
+        }
+        if (!isUndefined(fieldExtraInfo)) {
+          setPathInObj(extraInfo[rowIdx], field.name, fieldExtraInfo);
         }
       }
     }
@@ -698,8 +630,9 @@ export function setFieldArrayDataAndExtraInfo(
         rowIds.push(getNewRowId(rowIds));
       }
     }
-    set(fieldAtomFamily(fieldArrayParams), (val) =>
-      Object.assign({}, val, {
+    set(fieldAtomFamily(fieldArrayParams), (val) => ({
+      ...val,
+      ...({
         rowIds,
         initVer: initialValuesVersion ?? val.initVer,
         fieldNames:
@@ -707,8 +640,8 @@ export function setFieldArrayDataAndExtraInfo(
             ? childFields
             : (val as IFieldArrayAtomValue).fieldNames,
         ...(isInitialization ? { initialRowIds: rowIds } : {}),
-      } as Partial<IFieldArrayAtomValue>)
-    );
+      } as Partial<IFieldArrayAtomValue>),
+    }));
     for (const rowId of rowIdsToRemove) {
       resetFieldArrayRow(formId, { ...fieldArrayParams, rowId }, get, reset);
     }
@@ -728,12 +661,13 @@ export function setFieldArrayDataAndExtraInfo(
         rowIds.push(getNewRowId(rowIds));
       }
     }
-    set(fieldAtomFamily(fieldArrayParams), (val) =>
-      Object.assign({}, val, {
+    set(fieldAtomFamily(fieldArrayParams), (val) => ({
+      ...val,
+      ...({
         rowIds,
         initVer: initialValuesVersion ?? val.initVer,
-      } as Partial<IFieldArrayAtomValue>)
-    );
+      } as Partial<IFieldArrayAtomValue>),
+    }));
   } else if (mode.type === 'update') {
     startIndex = mode.rowIndex;
     // Only update rows that exist
@@ -757,70 +691,36 @@ export function setFieldArrayDataAndExtraInfo(
       const { fieldNames: rowFieldNames } = get(
         fieldAtomFamily(fieldArrayParams)
       ) as IFieldArrayAtomValue;
-      for (const field of rowFieldNames) {
-        if (typeof field === 'string') {
-          const data = getPathInObj(fieldValues, field);
-          const extraInfo = getPathInObj(extraInfos, field);
-          set(
-            fieldAtomFamily({
-              name: field,
-              ancestors: fieldAncestors,
-              type: 'field',
-              formId,
-            }),
-            (existingValue) => {
-              return Object.assign({}, existingValue, {
-                data,
-                extraInfo,
-                initVer: initialValuesVersion ?? existingValue.initVer,
-              } as Partial<IFieldAtomValue>);
+      for (const field of rowFieldNames.map(childField)) {
+        const data = getPathInObj(fieldValues, field.name);
+        const extraInfo = getPathInObj(extraInfos, field.name);
+        if (field.type === 'field') {
+          set(fieldAtomOf(formId, field.name, fieldAncestors), (value) => ({
+            ...value,
+            data,
+            extraInfo,
+            initVer: initialValuesVersion ?? value.initVer,
+          }));
+        } else if (data !== undefined || mode.type === 'set') {
+          // (A new or updated row without this list leaves it alone, so a new row's list
+          // starts from its useFieldArray defaultValue and an updated row keeps its rows)
+          setFieldArrayDataAndExtraInfo(
+            formId,
+            { name: field.name, ancestors: fieldAncestors },
+            {
+              get,
+              set,
+              dataArr: data,
+              reset,
+              extraInfoArr: extraInfo,
+              initialValuesVersion,
+              // The child array may not be mounted yet, so give it the fields declared by the parent
+              fieldNames: initialValuesVersion ? field.fieldNames : undefined,
+              // The nested arrays of new or updated rows get exactly the given rows
+              mode: { type: 'set' },
+              isInitialization,
             }
           );
-        } else {
-          if (field.type === 'field') {
-            const data = getPathInObj(fieldValues, field.name);
-            const extraInfo = getPathInObj(extraInfos, field.name);
-            set(
-              fieldAtomFamily({
-                name: field.name,
-                ancestors: fieldAncestors,
-                type: 'field',
-                formId,
-              }),
-              (existingValue) => {
-                return Object.assign({}, existingValue, {
-                  data,
-                  extraInfo,
-                  initVer: initialValuesVersion ?? existingValue.initVer,
-                } as Partial<IFieldAtomValue>);
-              }
-            );
-          } else if (field.type === 'field-array') {
-            const data = getPathInObj(fieldValues, field.name);
-            const extraInfo = getPathInObj(extraInfos, field.name);
-            if (data === undefined && mode.type !== 'set') {
-              // A new or updated row without this list: leave it alone, so a new row's list
-              // starts from its useFieldArray defaultValue and an updated row keeps its rows
-              continue;
-            }
-            setFieldArrayDataAndExtraInfo(
-              formId,
-              { name: field.name, ancestors: fieldAncestors },
-              {
-                get,
-                set,
-                dataArr: data,
-                reset,
-                extraInfoArr: extraInfo,
-                initialValuesVersion,
-                // The child array may not be mounted yet, so give it the fields declared by the parent
-                fieldNames: initialValuesVersion ? field.fieldNames : undefined,
-                // The nested arrays of new or updated rows get exactly the given rows
-                mode: { type: 'set' },
-                isInitialization,
-              }
-            );
-          }
         }
       }
     }
@@ -832,7 +732,7 @@ export function setFieldArrayDataAndExtraInfo(
  * Note that it's assumed that user is listening to field in the lowest field array.
  * This method won't work correctly if the referenced field doesn't have data (i.e. is a field array)
  */
-export const fieldArrayColAtomValueSelectorFamily = atomFamily(
+export const fieldArrayColAtomValueSelectorFamily = /* @__PURE__ */ atomFamily(
   'FieldArrayColAtomValueSelector',
   ({
     formId,
@@ -859,7 +759,7 @@ export const fieldArrayColAtomValueSelectorFamily = atomFamily(
     })
 );
 
-export const multipleFieldsSelectorFamily = atomFamily(
+export const multipleFieldsSelectorFamily = /* @__PURE__ */ atomFamily(
   'FormFieldsSelector',
   (
     fieldNames: {
@@ -882,12 +782,7 @@ export const multipleFieldsSelectorFamily = atomFamily(
       ) as InitialValues;
       for (const fieldInfo of fieldNames) {
         const fieldAtomVal = get(
-          fieldAtomFamily({
-            ancestors: fieldInfo.ancestors ?? [],
-            name: fieldInfo.name,
-            type: 'field',
-            formId: fieldInfo.formId,
-          })
+          fieldAtomOf(fieldInfo.formId, fieldInfo.name, fieldInfo.ancestors)
         ) as IFieldAtomValue;
         setPathInObj(
           values,
