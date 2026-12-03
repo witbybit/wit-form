@@ -11,11 +11,12 @@ export function FinalCta() {
       />
       <Container className="flex flex-col items-center gap-8 text-center">
         <h2 className="max-w-2xl text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-          Your biggest form, without the lag.
+          Faster forms, fewer workarounds.
         </h2>
         <p className="max-w-xl text-lg text-fd-muted-foreground">
           Install the package, wrap your form in a provider and call useField.
-          That&apos;s the whole setup, and it stays fast at 2,000 fields.
+          That&apos;s the whole setup, and every feature on this page comes with
+          it.
         </p>
         <InstallCommand className="text-left" />
         <div className="flex flex-wrap justify-center gap-3">

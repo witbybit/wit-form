@@ -43,29 +43,30 @@ export async function Hero() {
         {/* One centred column, so the eye runs headline, pitch, actions, then the demo */}
         <div className="flex flex-col items-center gap-7 text-center">
           <Link
-            href="/docs/guides/validation#schema-validation"
+            href="/docs/guides/loading-and-saving#work-that-sets-a-value-later"
             className="group inline-flex items-center gap-2 rounded-full border bg-fd-card/60 py-1 pr-3 pl-1 text-xs text-fd-muted-foreground backdrop-blur transition hover:border-emerald-500/40 hover:text-fd-foreground"
           >
             <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-300">
               v{libVersion}
             </span>
-            New: schema and async validation
+            New: submit waits for uploads
             <ArrowRight className="size-3 transition group-hover:translate-x-0.5" />
           </Link>
 
           <h1 className="text-5xl leading-[1.02] font-semibold tracking-tighter sm:text-7xl">
-            Big forms.
+            The fast React form library.
             <br />
             <span className="bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 bg-clip-text text-transparent dark:from-emerald-300 dark:via-green-300 dark:to-lime-200">
-              Fast to load, fast to type.
+              Everything built in.
             </span>
           </h1>
 
           <p className="max-w-2xl text-lg text-pretty text-fd-muted-foreground sm:text-xl">
-            Wit Form gives every field its own state. Big forms mount several
-            times faster than other controlled-input libraries, and typing
-            re-renders only the field you&apos;re in. No memo, no selectors,
-            nothing to tune.
+            Every field has its own state, so typing re-renders only the field
+            you&apos;re in. With controlled inputs, Wit Form mounts 3× faster
+            than React Hook Form and 11× faster than TanStack Form. Schemas,
+            async validation, type-safe names, field arrays and uploads come
+            built in.
           </p>
 
           <div className="flex flex-wrap justify-center gap-3">

@@ -176,6 +176,8 @@ function TypeErrorVisual() {
 const schemas = ['Zod', 'Valibot', 'ArkType', 'Effect Schema', 'Yup 1.7+'];
 
 const details = [
+  'Submit waits for uploads',
+  'Double submits ignored',
   'Focus the first invalid field',
   'Async rules with debounce',
   'Server errors',
@@ -191,15 +193,15 @@ export function Features() {
       <Container className="flex flex-col gap-12">
         <SectionHeading
           index="03"
-          eyebrow="Details"
-          title="The parts big forms actually need."
-          description="Tables with live totals, rows that move, one schema for the whole form. The features that usually need workarounds are built in."
+          eyebrow="Features"
+          title="More built in than other React form libraries."
+          description="Schemas, async checks, uploads, typed names, live totals and rows that move. The features that usually need workarounds or extra packages come with Wit Form."
         />
         <div className="grid gap-4 lg:grid-cols-3">
           <Card
             className="lg:col-span-2"
             visual={<ColumnWatchVisual />}
-            title="Live totals over big tables"
+            title="Live totals without extra re-renders"
             body={
               <>
                 Watch only the columns you need. A running total re-renders when

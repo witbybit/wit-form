@@ -11,6 +11,20 @@ function Code(props: { children: ReactNode }) {
   );
 }
 
+const basePath = process.env.DOCS_BASE_PATH ?? '';
+
+/** A plain link for files that aren't pages, like llms.txt */
+function FileLink(props: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={`${basePath}${props.href}`}
+      className="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-300"
+    >
+      {props.children}
+    </a>
+  );
+}
+
 function DocLink(props: { href: string; children: ReactNode }) {
   return (
     <Link
@@ -29,12 +43,27 @@ const questions: { q: string; a: ReactNode }[] = [
       <>
         All three keep typing cheap. React Hook Form shines with native,
         uncontrolled inputs; TanStack Form has the deepest type inference and
-        runs outside React too. Wit Form is built for big, dynamic forms: every
-        input is controlled through the same <Code>useField</Code>, table rows
-        keep stable ids, totals can watch a single column, and one schema maps
-        its errors onto every field. It&apos;s also new, with no devtools or
-        server-action helpers yet. See the{' '}
+        runs outside React too. Wit Form is about speed and having more built
+        in: every input is controlled through the same <Code>useField</Code> and
+        still mounts faster, table rows keep stable ids, totals can watch a
+        single column, one schema maps its errors onto every field, and submit
+        waits for uploads. It&apos;s also new, with no devtools or server-action
+        helpers yet. See the{' '}
         <DocLink href="/docs/comparison">full comparison</DocLink>.
+      </>
+    ),
+  },
+  {
+    q: 'Can AI coding agents use it?',
+    a: (
+      <>
+        Yes. The whole documentation is available as plain text for agents at{' '}
+        <FileLink href="/llms-full.txt">llms-full.txt</FileLink>, with an index
+        at <FileLink href="/llms.txt">llms.txt</FileLink>, and every page has a
+        Copy Markdown button. The API is a handful of plain hooks, and with{' '}
+        <Code>createFormHooks</Code> TypeScript catches a wrong field name, so
+        an agent's mistakes show up as compile errors. Use{' '}
+        <Code>Copy AI prompt</Code> at the top of this page to get started.
       </>
     ),
   },

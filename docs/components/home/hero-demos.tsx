@@ -30,7 +30,7 @@ const demos: { key: HeroDemoKey; label: string; caption: string }[] = [
   },
   {
     key: 'sheet',
-    label: 'Large tables',
+    label: 'Spreadsheet',
     caption:
       'A 500-row sheet of text, selects, numbers and checkboxes. Each edit renders only what depends on it.',
   },

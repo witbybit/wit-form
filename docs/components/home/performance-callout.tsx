@@ -7,8 +7,8 @@ export function PerformanceCallout() {
       <Container className="flex flex-col gap-10">
         <SectionHeading
           index="01"
-          eyebrow="Built for big forms"
-          title="Controlled inputs, without the slow mount."
+          eyebrow="Performance"
+          title="Faster than other React form libraries with controlled inputs."
           description="Custom inputs and UI kits need controlled fields. We built the same budget table with live column totals in each library, the way its docs recommend, and timed it in Chrome."
         />
         <Benchmark />

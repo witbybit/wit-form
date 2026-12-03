@@ -10,7 +10,7 @@ function buildPrompt() {
   const root = window.location.href.replace(/[?#].*$/, '').replace(/\/?$/, '/');
   const docsUrl = new URL('llms-full.txt', root).href;
 
-  return `I want to build forms in my React app with wit-form (https://github.com/${gitConfig.user}/${gitConfig.repo}), a headless form library where every field is its own Jotai atom.
+  return `I want to build forms in my React app with wit-form (https://github.com/${gitConfig.user}/${gitConfig.repo}), a fast, headless React form library where every field is its own Jotai atom, with schemas, async validation, type-safe field names, field arrays and uploads built in.
 
 Read the full documentation first: ${docsUrl}
 

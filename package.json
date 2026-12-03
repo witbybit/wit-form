@@ -1,14 +1,23 @@
 {
   "name": "wit-form",
   "version": "0.2.0",
-  "description": "Performant React forms where every field is a Jotai atom",
+  "description": "The fast React form library, with everything built in: Standard Schema (Zod, Valibot, ArkType) and async validation, type-safe field names, field arrays and upload tracking. Every field is a Jotai atom, so typing re-renders only that field.",
   "keywords": [
     "react",
+    "react-form",
     "form",
     "forms",
+    "form-validation",
+    "hooks",
     "jotai",
+    "validation",
+    "zod",
+    "valibot",
+    "standard-schema",
+    "typescript",
     "field-array",
-    "validation"
+    "performance",
+    "headless"
   ],
   "license": "MIT",
   "author": "Wit By Bit",
