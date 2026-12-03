@@ -5,6 +5,7 @@
     "multi-step-wizard",
     "edit-a-record",
     "imperative-updates",
-    "extra-info-and-files"
+    "extra-info-and-files",
+    "file-upload"
   ]
 }

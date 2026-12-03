@@ -93,6 +93,7 @@ interface IFormState {
   isSubmitSuccessful: boolean;
   submitCount: number;
   isValidating: boolean;
+  isPending: boolean;
   isValid: boolean;
   isDirty: boolean;
   errors: IFieldError[];
@@ -110,6 +111,10 @@ type Validator<V = any, O = any> = (
   otherParams?: O
 ) => string | null | undefined | Promise<string | null | undefined>;
 ```
+
+## `PendingSubmitBehavior`
+
+The values of `useForm`'s [`whilePending`](/docs/api/use-form#whilepending): `'wait' | 'ignore'`.
 
 ## `ValidationMode`
 

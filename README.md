@@ -10,8 +10,9 @@ Each field keeps its state in its own atom, so typing in one field re-renders on
 - **Live values without re-renders:** watch specific fields, a column of a field array, or the whole form from any component.
 - **Form state:** `isValid`, `isDirty`, `isSubmitting`, `submitCount` and more. Components re-render only for the flags they read.
 - **Type-safe field names:** `createFormHooks<Values>()` checks every name and types every value, including fields in field array rows.
+- **Uploads and other async work:** `trackPending` marks a field as pending, and submit waits for it.
 - **Initial values, resets, server errors and focus on the first invalid field** built in.
-- **TypeScript** types included, ESM-only, about 10 kB gzipped.
+- **TypeScript** types included, ESM-only, about 11 kB gzipped.
 
 ## Contents
 
@@ -255,6 +256,19 @@ const allErrors = validateAllFields();
 
 Fields that fail validation are marked as touched so their errors show.
 
+### Uploads and other work that sets a value later
+
+```tsx
+const { setFieldValue, isPending, trackPending } = useField({
+  name: 'cvFileId',
+});
+
+const onPick = (file: File) =>
+  trackPending(api.upload(file)).then((fileId) => setFieldValue(fileId));
+```
+
+The field is pending until the upload settles. A submit in the meantime (button, Enter or code) waits for it, then submits the new value; with `useForm({ whilePending: 'ignore' })` it does nothing instead. A failed upload becomes the field's error and blocks submit. `formState.isPending` covers the whole form, and calling `handleSubmit` again while a submit is still going returns that submit.
+
 ### Form state
 
 ```tsx
@@ -492,7 +506,7 @@ Returns:
 | `depFields`          | `(string \| { name, ancestors })[]`             | Fields whose values are passed to the validator as `other.values`. |
 | `skipUnregister`     | `boolean`                                       | Keep the value when this field unmounts.                           |
 
-Returns `{ fieldValue, setFieldValue(value, extraInfo?), extraInfo, error, touched, onBlur, isValidating, isDirty, ref }`. `error` is only set once the field is touched (or as `mode` says). Attach `ref` to the input so a failed submit can focus it.
+Returns `{ fieldValue, setFieldValue(value, extraInfo?), extraInfo, error, touched, onBlur, isValidating, isDirty, ref, isPending, trackPending }`. `error` is only set once the field is touched (or as `mode` says). Attach `ref` to the input so a failed submit can focus it.
 
 ### `useFieldArray(options)`
 

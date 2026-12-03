@@ -59,11 +59,13 @@ Pass a function as the child to control rendering yourself. Here `onChange` take
 
 The render function receives the same props as the child element, plus:
 
-| Prop           | Type                     | Description                                             |
-| -------------- | ------------------------ | ------------------------------------------------------- |
-| `isValidating` | `boolean`                | An async validator is running.                          |
-| `isDirty`      | `boolean`                | The value differs from the initial value.               |
-| `ref`          | `(element: any) => void` | Attach it to the input so a failed submit can focus it. |
+| Prop           | Type                     | Description                                                                                               |
+| -------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `isValidating` | `boolean`                | An async validator is running.                                                                            |
+| `isDirty`      | `boolean`                | The value differs from the initial value.                                                                 |
+| `ref`          | `(element: any) => void` | Attach it to the input so a failed submit can focus it.                                                   |
+| `isPending`    | `boolean`                | Work passed to `trackPending` is running.                                                                 |
+| `trackPending` | `(promise) => promise`   | Marks the field as pending until the promise settles. See [`useField`](/docs/api/use-field#trackpending). |
 
 The other difference is that `onChange(value, extraInfo?)` works like `setFieldValue` from `useField`.
 

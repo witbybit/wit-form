@@ -120,6 +120,42 @@ If `onSubmit` throws or rejects, Wit Form sets `isSubmitting` back to `false` an
 
 Some forms should empty after a successful submit, like a "change password" or "add comment" form. Pass `reinitializeOnSubmit: true` and the form goes back to its original `initialValues` (or empty) after each successful submit.
 
+## Work that sets a value later
+
+Some values only exist once async work finishes. The usual case is a file that uploads as soon as it's picked, where the value is the stored file's id. Others are image processing, geocoding an address, or a lookup that fills in linked fields.
+
+Wrap that work in `trackPending`:
+
+```tsx
+function CvField() {
+  const { setFieldValue, isPending, trackPending, error } = useField<string>({
+    name: 'cvFileId',
+  });
+  const onPick = (file: File) =>
+    trackPending(api.upload(file))
+      .then((fileId) => setFieldValue(fileId))
+      .catch(() => {}); // the failure becomes the field's error
+  // ...show a spinner while `isPending`
+}
+```
+
+- The field is **pending** until the promise settles, and `isPending` is `true`. `trackPending` returns the promise you passed, unchanged.
+- **Several at once** work: the field stays pending until every tracked promise has settled.
+- **A submit waits.** While anything is pending, `handleSubmit` waits for it, then validates and submits the values it set. Enter, a second click and calls from code all join that one submit. With `useForm({ whilePending: 'ignore' })`, it does nothing instead: no validation, no `onSubmit`, no `onError`.
+- **A failure blocks the submit.** If the promise rejects, its message becomes the field's error, so a failed upload can't be sent as an empty value. Setting a new value clears it.
+- **Resets drop it.** `handleReset`, `resetInitialValues`, and unregistering the field (it unmounts without `skipUnregister`, or its row is removed) forget the pending work. A result that arrives later changes nothing. A field that unmounts but keeps its value (`skipUnregister`) stays pending.
+- `formState.isPending` is `true` while any field, field array or form-level work is pending. `getValues()` doesn't wait: check `isPending` yourself.
+
+Set the value in the promise chain you pass to `trackPending`, as above. The field stays pending until your `.then` callbacks have run, so a waiting submit sees the new value. Work that starts **after** the tracked promise settles (a second request, for example) isn't covered: track the whole operation instead.
+
+Field arrays have `trackPending` too, for work like importing rows. For work that isn't tied to one field, use `trackPending` from `useForm` or `useFormContext`. Its failure becomes a form error (`formState.formErrors`), which blocks submit until you call `clearErrors()`.
+
+See the [File Upload example](/docs/examples/patterns/file-upload).
+
+## Submitting twice
+
+Calling `handleSubmit` while a submit is still going (waiting for pending work, running async validators, or running an async `onSubmit`) doesn't start a second one. It returns the submit that's already running, so a double click saves once.
+
 ## Resetting
 
 | Call                         | What happens                                                                               |

@@ -1,0 +1,26 @@
+---
+title: 'File Upload'
+description: 'The file uploads as soon as it is picked, and its id becomes the value. Press Send during the upload: the form waits for it, then submits the new id.'
+---
+
+import FileUpload from '@/examples/patterns/FileUpload';
+
+<Tabs items={['Preview', 'Code']}>
+  <Tab value="Preview">
+    <Preview>
+      <FileUpload />
+    </Preview>
+  </Tab>
+  <Tab value="Code">
+    <include cwd lang="tsx" meta='title="examples/patterns/FileUpload.tsx"'>
+      examples/patterns/FileUpload.tsx
+    </include>
+  </Tab>
+</Tabs>
+
+## What this shows
+
+- `trackPending(upload)` marks the field as pending until the upload settles, and returns the same promise. `isPending` drives the progress bar. See [Work that sets a value later](/docs/guides/loading-and-saving#work-that-sets-a-value-later).
+- Press **Send** while the file uploads. `handleSubmit` waits for the upload, then validates and submits the file id it set. Enter, a second click, or a call from code all join the same submit.
+- Tick **Make the next upload fail** and pick a file. The failed upload becomes the field's error, so the form can't be sent without the file. Picking another file clears it.
+- `formState.isPending` is `true` while anything in the form is pending. The **Send** button uses it to say it will wait.
