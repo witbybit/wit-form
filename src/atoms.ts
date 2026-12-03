@@ -134,7 +134,30 @@ export function fieldKey(
 }
 
 export const formConfigAtom = atomFamily('FormConfig', (_formId: string) =>
-  atom<IFormConfig>({ mode: 'onTouched', shouldFocusError: true })
+  atom<IFormConfig>({
+    mode: 'onTouched',
+    shouldFocusError: true,
+    whilePending: 'wait',
+  })
+);
+
+let lastPendingId = 0;
+/** A unique id for one promise passed to trackPending */
+export function nextPendingId() {
+  return ++lastPendingId;
+}
+
+export interface IFormPending {
+  /** Pending work that isn't tied to a field (trackPending from useForm or useFormContext) */
+  ids: number[];
+  /** Messages of form-level tracked promises that rejected. They block submit until cleared. */
+  errors: string[];
+}
+
+export const emptyFormPending: IFormPending = { ids: [], errors: [] };
+
+export const formPendingAtom = atomFamily('FormPending', (_formId: string) =>
+  atom<IFormPending>(emptyFormPending)
 );
 
 export const initialSubmitState: IFormSubmitState = {
@@ -181,6 +204,7 @@ export const fieldSchemaErrorAtom = atomFamily(
 interface IFormErrorsSummary {
   errors: IFieldError[];
   isValidating: boolean;
+  isPending: boolean;
   schemaFormErrors: string[];
 }
 
@@ -193,6 +217,7 @@ export const formErrorsAtom = atomFamily('FormErrors', (formId: string) => {
     const combined = combinedFieldAtomValues[formId];
     const errors: IFieldError[] = [];
     let isValidating = false;
+    let isPending = false;
     const entries = combined
       ? [
           ...Object.values(combined.fields),
@@ -203,7 +228,11 @@ export const formErrorsAtom = atomFamily('FormErrors', (formId: string) => {
       if (atomValue.isValidating) {
         isValidating = true;
       }
+      if (atomValue.pendingIds?.length) {
+        isPending = true;
+      }
       const error =
+        atomValue.pendingError ||
         atomValue.error ||
         schemaErrors.fields[fieldKey(param.name, param.ancestors, param.type)];
       if (error) {
@@ -218,6 +247,7 @@ export const formErrorsAtom = atomFamily('FormErrors', (formId: string) => {
     const next: IFormErrorsSummary = {
       errors,
       isValidating,
+      isPending,
       schemaFormErrors: schemaErrors.form,
     };
     if (prev && isDeepEqual(prev, next)) {
@@ -231,8 +261,21 @@ export const formErrorsAtom = atomFamily('FormErrors', (formId: string) => {
 export const formIsValidAtom = atomFamily('FormIsValid', (formId: string) =>
   atom((get) => {
     const { errors, schemaFormErrors } = get(formErrorsAtom(formId));
-    return errors.length === 0 && schemaFormErrors.length === 0;
+    return (
+      errors.length === 0 &&
+      schemaFormErrors.length === 0 &&
+      get(formPendingAtom(formId)).errors.length === 0
+    );
   })
+);
+
+/** Some field, field array or form-level work tracked with trackPending is still running */
+export const formIsPendingAtom = atomFamily('FormIsPending', (formId: string) =>
+  atom(
+    (get) =>
+      get(formErrorsAtom(formId)).isPending ||
+      get(formPendingAtom(formId)).ids.length > 0
+  )
 );
 
 export const formIsValidatingAtom = atomFamily(
@@ -275,6 +318,8 @@ export function removeFormAtoms(formId: string) {
   formErrorsAtom.removeWhere(isForm);
   formIsValidAtom.removeWhere(isForm);
   formIsValidatingAtom.removeWhere(isForm);
+  formPendingAtom.removeWhere(isForm);
+  formIsPendingAtom.removeWhere(isForm);
   formIsDirtyAtom.removeWhere(isForm);
   formIsSubmittedAtom.removeWhere(isForm);
   fieldSchemaErrorAtom.removeWhere((param) => param.formId === formId);
