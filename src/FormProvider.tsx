@@ -30,8 +30,12 @@ import {
   formInitialValuesAtom,
   formIsDirtyAtom,
   formIsSubmittedAtom,
+  formIsPendingAtom,
   formIsValidatingAtom,
   formIsValidAtom,
+  formPendingAtom,
+  emptyFormPending,
+  nextPendingId,
   formPropsOverrideAtom,
   formSchemaErrorsAtom,
   formSubmitStateAtom,
@@ -74,6 +78,7 @@ import {
   type IFieldAtomValue,
   type IFieldError,
   type IFieldProps,
+  type IFieldType,
   type IFieldWatchParams,
   type IFormContextFieldInput,
   type IFormProps,
@@ -392,7 +397,9 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
     initialValue = defaultValue;
   }
 
-  const visibleError = error || schemaError || undefined;
+  // The error of failed tracked work (e.g. an upload) comes first: the value it was meant to set is missing
+  const visibleError =
+    atomValue.pendingError || error || schemaError || undefined;
   const showError =
     mode === 'onSubmit'
       ? validated || isFormSubmitted
@@ -411,6 +418,7 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
             data,
             extraInfo,
             changed: true,
+            pendingError: undefined,
           } as Partial<IFieldAtomValue>)
         );
       },
@@ -431,6 +439,17 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
     isDirty: !isDeepEqual(fieldValue, initialValue),
     /** Attach to the input so the form can focus it when a submit fails */
     ref,
+    /** Work tracked with trackPending (e.g. an upload) is running for this field */
+    isPending: !!atomValue.pendingIds?.length,
+    /**
+     * Marks the field as pending until the promise settles, and returns the promise unchanged.
+     * While anything is pending, handleSubmit waits (or, with whilePending: 'ignore', does nothing).
+     */
+    trackPending: useCallback(
+      <P extends PromiseLike<any>>(promise: P): P =>
+        trackAtomPending(store, fieldAtom as any, promise),
+      [store, fieldAtom]
+    ),
   };
 }
 
@@ -529,6 +548,7 @@ export function useFormContext(params?: { formId?: string }) {
           const newAtomData = {} as Partial<IFieldAtomValue>;
           if (field.value !== undefined) {
             newAtomData.data = field.value;
+            newAtomData.pendingError = undefined;
           }
           if (field.extraInfo !== undefined) {
             newAtomData.extraInfo = field.extraInfo;
@@ -571,6 +591,7 @@ export function useFormContext(params?: { formId?: string }) {
         const newAtomData = {} as Partial<IFieldAtomValue>;
         if (newValue.value !== undefined) {
           newAtomData.data = newValue.value;
+          newAtomData.pendingError = undefined;
         }
         if (newValue.extraInfo !== undefined) {
           newAtomData.extraInfo = newValue.extraInfo;
@@ -737,6 +758,7 @@ export function useFormContext(params?: { formId?: string }) {
     ({ set, get, reset }) =>
       (values?: any, extraInfos?: any) => {
         resetDataAtoms(reset);
+        set(formPendingAtom(formId), emptyFormPending);
         const existingVal = get(formInitialValuesAtom(formId));
         const newValues = values ?? existingVal.values;
         const newExtraInfos = extraInfos ?? existingVal.extraInfos;
@@ -793,6 +815,14 @@ export function useFormContext(params?: { formId?: string }) {
     return errors;
   }, [runValidation]);
 
+  const store = useStore();
+  /** Form-level pending work, like a lookup that fills several fields. See useForm's trackPending. */
+  const trackPending = useCallback(
+    <P extends PromiseLike<any>>(promise: P): P =>
+      trackFormPending(store, formId, promise),
+    [store, formId]
+  );
+
   return {
     getValue,
     setValue,
@@ -804,6 +834,7 @@ export function useFormContext(params?: { formId?: string }) {
     validateAllFields,
     validateAllFieldsAsync,
     getValuesAndExtraInfo,
+    trackPending,
     ...useFormErrorActions(formId),
   };
 }
@@ -825,6 +856,7 @@ export function useFieldArray(props: IFieldArrayProps) {
     [validate]
   );
   const validationRunRef = useRef(0);
+  const arrayStore = useStore();
   const fieldArrayAtom = fieldAtomFamily({
     name,
     ancestors: ancestors ?? [],
@@ -1024,6 +1056,12 @@ export function useFieldArray(props: IFieldArrayProps) {
         );
       },
     [name, ancestors, formId]
+  );
+
+  const trackPending = useCallback(
+    <P extends PromiseLike<any>>(promise: P): P =>
+      trackAtomPending(arrayStore, fieldArrayAtom as any, promise),
+    [arrayStore, fieldArrayAtom]
   );
 
   /** Reorders rows. Only the row order changes, so rows keep their ids, values and state. */
@@ -1319,9 +1357,17 @@ export function useFieldArray(props: IFieldArrayProps) {
     validateDataAsync,
     getFieldArrayValue,
     setFieldArrayValue,
-    error: fieldArrayProps?.error || schemaError || undefined,
+    error:
+      fieldArrayProps?.pendingError ||
+      fieldArrayProps?.error ||
+      schemaError ||
+      undefined,
     /** The array's async validator is running */
     isValidating: !!fieldArrayProps?.isValidating,
+    /** Work tracked with trackPending (e.g. importing rows) is running for this array */
+    isPending: !!fieldArrayProps?.pendingIds?.length,
+    /** Marks the array as pending until the promise settles, and returns the promise unchanged */
+    trackPending,
   };
 }
 
@@ -1446,6 +1492,133 @@ function getSchemaValues(formId: string, get: FormGetter) {
     }
   }
   return values;
+}
+
+type FormStore = ReturnType<typeof useStore>;
+
+/**
+ * Settles a tracked promise one tick after it settles, so the caller's own `.then` (which usually sets
+ * the value) runs first. A submit waiting for pending work then sees the new value.
+ */
+function afterSettle<T>(
+  promise: PromiseLike<T>,
+  onSettled: (error?: string) => void
+) {
+  Promise.resolve(promise).then(
+    () => setTimeout(() => onSettled(), 0),
+    (err) => setTimeout(() => onSettled(errorToMessage(err)), 0)
+  );
+}
+
+/**
+ * Marks a field or field array as pending until the promise settles, and returns the promise unchanged.
+ * If it rejects, its message becomes the field's error, which blocks submit until the value changes.
+ */
+function trackAtomPending<T, P extends PromiseLike<T>>(
+  store: FormStore,
+  fieldAtom: FormAtom<IFieldAtomValue | IFieldArrayAtomValue>,
+  promise: P
+): P {
+  const id = nextPendingId();
+  store.set(fieldAtom, (val) =>
+    Object.assign({}, val, {
+      pendingIds: [...(val.pendingIds ?? []), id],
+      pendingError: undefined,
+    })
+  );
+  afterSettle(promise, (error) =>
+    store.set(fieldAtom, (val) => {
+      // Gone after a reset or unregister: the result no longer belongs to this field
+      if (!val.pendingIds?.includes(id)) {
+        return val;
+      }
+      const pendingIds = val.pendingIds.filter((other) => other !== id);
+      return Object.assign(
+        {},
+        val,
+        { pendingIds: pendingIds.length ? pendingIds : undefined },
+        error !== undefined
+          ? { pendingError: error, touched: true, validated: true }
+          : {}
+      );
+    })
+  );
+  return promise;
+}
+
+/** Form-level pending work (not tied to a field). A rejection becomes a form error that blocks submit. */
+function trackFormPending<T, P extends PromiseLike<T>>(
+  store: FormStore,
+  formId: string,
+  promise: P
+): P {
+  const id = nextPendingId();
+  store.set(formPendingAtom(formId), (current) => ({
+    ...current,
+    ids: [...current.ids, id],
+  }));
+  afterSettle(promise, (error) => {
+    const current = store.get(formPendingAtom(formId));
+    if (!current.ids.includes(id)) {
+      return;
+    }
+    store.set(formPendingAtom(formId), {
+      ids: current.ids.filter((other) => other !== id),
+      errors: error !== undefined ? [...current.errors, error] : current.errors,
+    });
+    if (error !== undefined) {
+      store.set(formSubmitStateAtom(formId), (s) => ({
+        ...s,
+        formErrors: [...s.formErrors, error],
+      }));
+    }
+  });
+  return promise;
+}
+
+/** Waits until no work tracked with trackPending is running. Resolves false if cancelled. */
+function waitUntilNotPending(
+  store: FormStore,
+  formId: string,
+  cancellers: Set<() => void>
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const isDone = () => !store.get(formIsPendingAtom(formId));
+    if (isDone()) {
+      resolve(true);
+      return;
+    }
+    const finish = (result: boolean) => {
+      unsubscribe();
+      cancellers.delete(cancel);
+      resolve(result);
+    };
+    const cancel = () => finish(false);
+    const unsubscribe = store.sub(formIsPendingAtom(formId), () => {
+      if (isDone()) {
+        finish(true);
+      }
+    });
+    cancellers.add(cancel);
+  });
+}
+
+/** A field whose tracked work failed: its error blocks validation until the value changes */
+function pushPendingError(
+  value: IFieldAtomValue | IFieldArrayAtomValue,
+  param: { name: string; ancestors: IAncestorInput[]; type: IFieldType },
+  errors: IFieldError[]
+) {
+  if (!value.pendingError) {
+    return false;
+  }
+  errors.push({
+    error: value.pendingError,
+    name: param.name,
+    ancestors: param.ancestors,
+    type: param.type,
+  });
+  return true;
 }
 
 // Elements attached with useField's `ref`, used to focus the first invalid field
@@ -1654,6 +1827,9 @@ function validateForm(params: {
     )) {
       const fieldAtom = fieldAtomFamily(param);
       const fieldData = get(fieldAtom) as IFieldAtomValue;
+      if (pushPendingError(fieldData, param, errors)) {
+        continue;
+      }
       validateFieldAtom(
         fieldAtom,
         fieldData.validate,
@@ -1672,6 +1848,7 @@ function validateForm(params: {
     for (const { param } of Object.values(
       combinedFieldAtomValues[formId]?.fieldArrays ?? {}
     )) {
+      pushPendingError(get(fieldAtomFamily(param)), param, errors);
       // The fields in the rows were validated above
       getFieldArrayDataAndExtraInfo(formId, param, get, {
         isValidation: true,
@@ -1692,6 +1869,15 @@ function validateForm(params: {
           formId,
         });
         const fieldData = get(fieldAtom) as IFieldAtomValue;
+        if (
+          pushPendingError(
+            fieldData,
+            { name: field.name, ancestors, type: 'field' },
+            errors
+          )
+        ) {
+          continue;
+        }
         validateFieldAtom(
           fieldAtom,
           fieldData.validate,
@@ -1796,11 +1982,19 @@ function useFormErrorActions(formId: string) {
             ].map((entry) => entry.param);
         for (const param of params) {
           set(fieldAtomFamily(param), (val) =>
-            val.error ? Object.assign({}, val, { error: undefined }) : val
+            val.error || val.pendingError
+              ? Object.assign({}, val, {
+                  error: undefined,
+                  pendingError: undefined,
+                })
+              : val
           );
         }
         if (!keys) {
           setSchemaErrors(set, formId, emptySchemaErrors);
+          set(formPendingAtom(formId), (current) =>
+            current.errors.length ? { ...current, errors: [] } : current
+          );
           set(formSubmitStateAtom(formId), (s) =>
             s.formErrors.length ? { ...s, formErrors: [] } : s
           );
@@ -1849,6 +2043,8 @@ function readFormState(get: FormGetter, formId: string, key: FormStateKey) {
       return get(formIsValidAtom(formId));
     case 'isValidating':
       return get(formIsValidatingAtom(formId));
+    case 'isPending':
+      return get(formIsPendingAtom(formId));
     case 'isDirty':
       return get(formIsDirtyAtom(formId));
     case 'errors':
@@ -1864,6 +2060,8 @@ function formStateAtomFor(formId: string, key: FormStateKey) {
       return formIsValidAtom(formId);
     case 'isValidating':
       return formIsValidatingAtom(formId);
+    case 'isPending':
+      return formIsPendingAtom(formId);
     case 'isDirty':
       return formIsDirtyAtom(formId);
     case 'errors':
@@ -1879,6 +2077,7 @@ const formStateKeys: FormStateKey[] = [
   'isSubmitSuccessful',
   'submitCount',
   'isValidating',
+  'isPending',
   'isValid',
   'isDirty',
   'errors',
@@ -1956,6 +2155,7 @@ export function useForm<Values = any>(props: IFormProps<Values>) {
     schema,
     mode = 'onTouched',
     shouldFocusError = true,
+    whilePending = 'wait',
   } = props;
   const formId = useContext(FormIdContext);
   const store = useStore();
@@ -1971,20 +2171,27 @@ export function useForm<Values = any>(props: IFormProps<Values>) {
     if (
       config.mode !== mode ||
       config.shouldFocusError !== shouldFocusError ||
-      config.schema !== schema
+      config.schema !== schema ||
+      config.whilePending !== whilePending
     ) {
-      store.set(formConfigAtom(formId), { mode, shouldFocusError, schema });
+      store.set(formConfigAtom(formId), {
+        mode,
+        shouldFocusError,
+        schema,
+        whilePending,
+      });
     }
   }
   useEffect(() => {
     store.set(formConfigAtom(formId), (config) =>
       config.mode === mode &&
       config.shouldFocusError === shouldFocusError &&
-      config.schema === schema
+      config.schema === schema &&
+      config.whilePending === whilePending
         ? config
-        : { mode, shouldFocusError, schema }
+        : { mode, shouldFocusError, schema, whilePending }
     );
-  }, [store, formId, mode, shouldFocusError, schema]);
+  }, [store, formId, mode, shouldFocusError, schema, whilePending]);
 
   const getValidateFnFromAtom = useFormTransaction(({ get }) => () => {
     const validationFn = get(
@@ -2016,6 +2223,8 @@ export function useForm<Values = any>(props: IFormProps<Values>) {
       set(formSubmitStateAtom(formId), (s) =>
         s.formErrors.length ? { ...s, formErrors: [] } : s
       );
+      // Field atoms were reset above, which drops their pending work too
+      set(formPendingAtom(formId), emptyFormPending);
     }
   }
 
@@ -2236,6 +2445,142 @@ export function useForm<Values = any>(props: IFormProps<Values>) {
     return errors;
   }, [runValidation, setSubmitState]);
 
+  const submitNow = useCallback(() => {
+    store.set(formSubmitStateAtom(formId), (s) => ({
+      ...s,
+      submitCount: s.submitCount + 1,
+    }));
+    const { values, extraInfos } = getValuesAndExtraInfo();
+    const { errors, collector, ...run } = runValidation();
+    const formValidate = getValidateFnFromAtom() ?? validate;
+    let formErrors: string[] = [];
+    if (formValidate) {
+      let result: any;
+      try {
+        result = formValidate(values);
+      } catch (err) {
+        result = [errorToMessage(err)];
+      }
+      if (isPromiseLike<string[] | null | undefined>(result)) {
+        collector.addPending(
+          Promise.resolve(result).then(
+            (res) => {
+              formErrors = res ?? [];
+            },
+            (err) => {
+              formErrors = [errorToMessage(err)];
+            }
+          )
+        );
+      } else {
+        formErrors = result ?? [];
+      }
+    }
+
+    const submitIfValid = () => {
+      const allFormErrors = [
+        ...formErrors,
+        ...run.schemaFormErrors,
+        // Form-level tracked work that failed
+        ...store.get(formPendingAtom(formId)).errors,
+      ];
+      if (errors.length || allFormErrors.length) {
+        setSubmitState({
+          isSubmitted: true,
+          isSubmitSuccessful: false,
+          isValidatingSubmit: false,
+          formErrors: allFormErrors,
+        });
+        if (store.get(formConfigAtom(formId)).shouldFocusError) {
+          focusFirstError(formId, errors);
+        }
+        if (onError) {
+          onError(errors, allFormErrors, values);
+        }
+        return;
+      }
+      setSubmitState({
+        isSubmitting: true,
+        isValidatingSubmit: false,
+        formErrors: [],
+      });
+      const finish = (isSuccess: boolean) =>
+        setSubmitState({
+          isSubmitting: false,
+          isSubmitted: true,
+          isSubmitSuccessful: isSuccess,
+        });
+      let res: any;
+      try {
+        res = onSubmit?.(values, extraInfos);
+      } catch (err) {
+        finish(false);
+        throw err;
+      }
+      if (res && res.then) {
+        return res.then(
+          (isSuccess?: boolean) => {
+            if (isFormMounted.current) {
+              // Assuming isSuccess to be true by default
+              if (isSuccess !== false) {
+                // Make initial values same as final values in order to set isDirty as false after submit
+                updateInitialValues(
+                  props?.reinitializeOnSubmit ? (initialValues ?? {}) : values,
+                  { skipUnregister, skipUnusedInitialValues },
+                  props?.reinitializeOnSubmit ? {} : extraInfos
+                );
+              }
+              finish(isSuccess !== false);
+            }
+            return isSuccess;
+          },
+          () => {
+            if (isFormMounted.current) {
+              finish(false);
+            }
+          }
+        );
+      }
+      finish(true);
+      updateInitialValues(
+        props?.reinitializeOnSubmit ? (initialValues ?? {}) : values,
+        { skipUnregister, skipUnusedInitialValues },
+        props?.reinitializeOnSubmit ? {} : extraInfos
+      );
+      return res;
+    };
+
+    if (collector.hasPending) {
+      setSubmitState({ isValidatingSubmit: true });
+      return collector.settled().then(submitIfValid);
+    }
+    return submitIfValid();
+  }, [
+    runValidation,
+    onSubmit,
+    onError,
+    validate,
+    updateInitialValues,
+    skipUnregister,
+    skipUnusedInitialValues,
+    formId,
+    store,
+    getValuesAndExtraInfo,
+    setSubmitState,
+  ]);
+
+  // The submit that is waiting for pending work, validating or running onSubmit, if any
+  const inFlightSubmit = useRef<Promise<any> | null>(null);
+  const pendingWaiters = useRef(new Set<() => void>());
+
+  useEffect(() => {
+    const waiters = pendingWaiters.current;
+    return () => {
+      // A submit waiting for pending work is cancelled when the form unmounts
+      waiters.forEach((cancel) => cancel());
+    };
+  }, []);
+
   const handleSubmit = useCallback(
     (e?: React.FormEvent<HTMLFormElement>) => {
       if (e && e.preventDefault) {
@@ -2244,126 +2589,44 @@ export function useForm<Values = any>(props: IFormProps<Values>) {
       if (e && e.stopPropagation) {
         e.stopPropagation();
       }
-      store.set(formSubmitStateAtom(formId), (s) => ({
-        ...s,
-        submitCount: s.submitCount + 1,
-      }));
-      const { values, extraInfos } = getValuesAndExtraInfo();
-      const { errors, collector, ...run } = runValidation();
-      const formValidate = getValidateFnFromAtom() ?? validate;
-      let formErrors: string[] = [];
-      if (formValidate) {
-        let result: any;
-        try {
-          result = formValidate(values);
-        } catch (err) {
-          result = [errorToMessage(err)];
-        }
-        if (isPromiseLike<string[] | null | undefined>(result)) {
-          collector.addPending(
-            Promise.resolve(result).then(
-              (res) => {
-                formErrors = res ?? [];
-              },
-              (err) => {
-                formErrors = [errorToMessage(err)];
-              }
-            )
-          );
-        } else {
-          formErrors = result ?? [];
-        }
+      // Pressing submit again while a submit is still going returns that submit
+      if (inFlightSubmit.current) {
+        return inFlightSubmit.current;
       }
-
-      const submitIfValid = () => {
-        const allFormErrors = [...formErrors, ...run.schemaFormErrors];
-        if (errors.length || allFormErrors.length) {
-          setSubmitState({
-            isSubmitted: true,
-            isSubmitSuccessful: false,
-            isValidatingSubmit: false,
-            formErrors: allFormErrors,
-          });
-          if (store.get(formConfigAtom(formId)).shouldFocusError) {
-            focusFirstError(formId, errors);
+      const track = (promise: Promise<any>) => {
+        const tracked = promise.finally(() => {
+          if (inFlightSubmit.current === tracked) {
+            inFlightSubmit.current = null;
           }
-          if (onError) {
-            onError(errors, allFormErrors, values);
-          }
-          return;
-        }
-        setSubmitState({
-          isSubmitting: true,
-          isValidatingSubmit: false,
-          formErrors: [],
         });
-        const finish = (isSuccess: boolean) =>
-          setSubmitState({
-            isSubmitting: false,
-            isSubmitted: true,
-            isSubmitSuccessful: isSuccess,
-          });
-        let res: any;
-        try {
-          res = onSubmit?.(values, extraInfos);
-        } catch (err) {
-          finish(false);
-          throw err;
-        }
-        if (res && res.then) {
-          return res.then(
-            (isSuccess?: boolean) => {
-              if (isFormMounted.current) {
-                // Assuming isSuccess to be true by default
-                if (isSuccess !== false) {
-                  // Make initial values same as final values in order to set isDirty as false after submit
-                  updateInitialValues(
-                    props?.reinitializeOnSubmit
-                      ? (initialValues ?? {})
-                      : values,
-                    { skipUnregister, skipUnusedInitialValues },
-                    props?.reinitializeOnSubmit ? {} : extraInfos
-                  );
-                }
-                finish(isSuccess !== false);
-              }
-              return isSuccess;
-            },
-            () => {
-              if (isFormMounted.current) {
-                finish(false);
-              }
-            }
-          );
-        }
-        finish(true);
-        updateInitialValues(
-          props?.reinitializeOnSubmit ? (initialValues ?? {}) : values,
-          { skipUnregister, skipUnusedInitialValues },
-          props?.reinitializeOnSubmit ? {} : extraInfos
-        );
-        return res;
+        inFlightSubmit.current = tracked;
+        return tracked;
       };
-
-      if (collector.hasPending) {
-        setSubmitState({ isValidatingSubmit: true });
-        return collector.settled().then(submitIfValid);
+      if (store.get(formIsPendingAtom(formId))) {
+        if (store.get(formConfigAtom(formId)).whilePending === 'ignore') {
+          return undefined;
+        }
+        // Wait for uploads and other tracked work, then submit the values they set
+        return track(
+          waitUntilNotPending(store, formId, pendingWaiters.current).then(
+            (done) => (done && isFormMounted.current ? submitNow() : undefined)
+          )
+        );
       }
-      return submitIfValid();
+      const result = submitNow();
+      return isPromiseLike(result) ? track(Promise.resolve(result)) : result;
     },
-    [
-      runValidation,
-      onSubmit,
-      onError,
-      validate,
-      updateInitialValues,
-      skipUnregister,
-      skipUnusedInitialValues,
-      formId,
-      store,
-      getValuesAndExtraInfo,
-      setSubmitState,
-    ]
+    [store, formId, submitNow]
+  );
+
+  /**
+   * Marks the form as pending until the promise settles, for work that isn't tied to one field, and
+   * returns the promise unchanged. If it rejects, its message becomes a form error that blocks submit.
+   */
+  const trackPending = useCallback(
+    <P extends PromiseLike<any>>(promise: P): P =>
+      trackFormPending(store, formId, promise),
+    [store, formId]
   );
 
   return {
@@ -2376,6 +2639,7 @@ export function useForm<Values = any>(props: IFormProps<Values>) {
     validateAllFields,
     validateAllFieldsAsync,
     getValues: getValuesAndExtraInfo,
+    trackPending,
     ...useFormErrorActions(formId),
   };
 }

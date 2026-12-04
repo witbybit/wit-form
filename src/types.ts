@@ -25,6 +25,13 @@ export interface IAtomValueBase {
   changed?: boolean;
   /** An async validator is running (or a debounced validation is waiting) */
   isValidating?: boolean;
+  /**
+   * Ids of the promises passed to trackPending that haven't settled. The pending count is their number.
+   * Resetting the atom drops them, so a promise that settles later finds its id gone and changes nothing.
+   */
+  pendingIds?: number[];
+  /** The message of the last tracked promise that rejected. Blocks submit until the value changes. */
+  pendingError?: string;
   validate?: Validator;
   error?: string | null;
   type: IFieldType;
@@ -228,6 +235,11 @@ export interface IFormProps<Values = any> {
    */
   shouldFocusError?: boolean;
   /**
+   * What handleSubmit does while work tracked with trackPending is running.
+   * 'wait' (default) waits for it and then submits the new values; 'ignore' does nothing.
+   */
+  whilePending?: PendingSubmitBehavior;
+  /**
    * Should data be preserved if a field unmounts?
    * By default, this is false
    */
@@ -247,9 +259,17 @@ export interface IFormPropsOverrideAtomValue {
   validate: IFormProps['validate'] | null;
 }
 
+/**
+ * What handleSubmit does while work tracked with trackPending is running:
+ * - wait (default): wait for it to finish, then validate the new values and submit
+ * - ignore: do nothing (no validation, no onSubmit, no onError)
+ */
+export type PendingSubmitBehavior = 'wait' | 'ignore';
+
 export interface IFormConfig {
   mode: ValidationMode;
   shouldFocusError: boolean;
+  whilePending: PendingSubmitBehavior;
   /** The form schema, so validation started outside useForm (e.g. useFormContext) uses it too */
   schema?: StandardSchemaV1;
 }
@@ -276,6 +296,8 @@ export interface IFormState {
   submitCount: number;
   /** Async validation is running for a field, a field array or a submit */
   isValidating: boolean;
+  /** Work tracked with trackPending (e.g. an upload) is running for a field, a field array or the form */
+  isPending: boolean;
   /** No field or field array has an error and the form schema (if any) passes */
   isValid: boolean;
   /** The values differ from the initial values */

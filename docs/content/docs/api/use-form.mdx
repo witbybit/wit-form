@@ -145,6 +145,17 @@ When field errors become visible. Validation runs on every change in all modes.
 
 When a submit fails, focus the first invalid field on the page. Only fields whose [`ref`](/docs/api/use-field#ref) is attached to an element can be focused.
 
+### `whilePending`
+
+**Type:** `'wait' | 'ignore'` · **Default:** `'wait'`
+
+What `handleSubmit` does while work passed to `trackPending` (like an upload) is running:
+
+- `'wait'`: wait for it to finish, then validate and submit the values it set.
+- `'ignore'`: do nothing. No validation, no `onSubmit`, no `onError`.
+
+See [Work that sets a value later](/docs/guides/loading-and-saving#work-that-sets-a-value-later).
+
 ### `skipUnregister`
 
 **Type:** `boolean` · **Default:** `false`
@@ -177,6 +188,8 @@ Validates the form and, if valid, calls `onSubmit`. Pass it to `<form onSubmit>`
 
 Returns whatever `onSubmit` returned, so you can `await` it. Returns `undefined` if validation failed. If any validator is async, it returns a promise that settles once validation and `onSubmit` are done.
 
+While work passed to `trackPending` is running, it waits for that work first (see [`whilePending`](#whilepending)). Calling it again while a submit is still going returns that submit instead of starting another, so a double click submits once.
+
 ### `formState`
 
 **Type:** `IFormState`
@@ -190,6 +203,7 @@ The form's state. Reading a property subscribes the component to it, and the com
 | `isSubmitSuccessful` | `boolean`       | The last submit passed validation and `onSubmit` didn't resolve to `false` or reject.                |
 | `submitCount`        | `number`        | How many times the form has been submitted.                                                          |
 | `isValidating`       | `boolean`       | An async validator is running, for a field, a field array or a submit.                               |
+| `isPending`          | `boolean`       | Work passed to `trackPending` (like an upload) is running.                                           |
 | `isValid`            | `boolean`       | No field or field array has an error, and the form schema passes.                                    |
 | `isDirty`            | `boolean`       | The values differ from the initial values. Same as [`useIsDirty`](/docs/api/watch-hooks#useisdirty). |
 | `errors`             | `IFieldError[]` | Every current field and field array error, including ones not shown yet.                             |
@@ -281,6 +295,12 @@ Clears the errors of the given fields. Without arguments, clears every field err
 **Type:** `(messages: string[]) => void`
 
 Sets `formState.formErrors`, for errors that don't belong to a field.
+
+### `trackPending`
+
+**Type:** `<P extends PromiseLike<any>>(promise: P) => P`
+
+Marks the form as pending until the promise settles, for work that isn't tied to one field, and returns the same promise. If it rejects, its message becomes a form error that blocks submit until `clearErrors()`. For work that sets one field, use [`useField`'s `trackPending`](/docs/api/use-field#trackpending).
 
 ### `setFocus`
 

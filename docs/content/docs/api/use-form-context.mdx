@@ -149,6 +149,12 @@ Validates every mounted field and field array and returns the errors. Same as [`
 
 Like `validateAllFields`, but waits for async validators.
 
+### `trackPending`
+
+**Type:** `<P extends PromiseLike<any>>(promise: P) => P`
+
+Form-level pending work, like a lookup that fills several fields. The same as [`useForm`'s `trackPending`](/docs/api/use-form#trackpending).
+
 ### `setError`, `clearErrors`, `setFormErrors`, `setFocus`
 
 The same as in [`useForm`](/docs/api/use-form#seterror), for components that aren't where `useForm` is called. For example, a field component can show a server error, or a button can clear errors.

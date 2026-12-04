@@ -210,6 +210,22 @@ Marks the field as touched. Pass it to your input's `onBlur`, or errors only app
 
 Whether the value differs from the field's initial value: its value in `initialValues`, or its `defaultValue` when there is none.
 
+### `isPending`
+
+**Type:** `boolean`
+
+`true` while work passed to `trackPending` is running.
+
+### `trackPending`
+
+**Type:** `<P extends PromiseLike<any>>(promise: P) => P`
+
+Marks the field as pending until the promise settles, and returns the same promise. Use it for work that sets the value later, like a file upload. While anything is pending, `handleSubmit` waits for it (see [`whilePending`](/docs/api/use-form#whilepending)). If the promise rejects, its message becomes the field's error until the value changes. See [Work that sets a value later](/docs/guides/loading-and-saving#work-that-sets-a-value-later).
+
+```tsx
+trackPending(api.upload(file)).then((fileId) => setFieldValue(fileId));
+```
+
 ### `ref`
 
 **Type:** `(element: any) => void`

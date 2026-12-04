@@ -203,6 +203,10 @@ The list's error: from `validate` or `schema`, from the form [`schema`](/docs/ap
 
 `true` while an async `validate` runs.
 
+### `isPending` and `trackPending`
+
+Like [`useField`'s](/docs/api/use-field#trackpending), for work on the whole list, like importing rows from a file. If the promise rejects, its message becomes the list's `error`.
+
 ## Notes
 
 - Fields inside rows use plain names (`qty`, not `items[0].qty`) plus `ancestors`.

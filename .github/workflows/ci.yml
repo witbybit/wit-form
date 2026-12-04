@@ -32,3 +32,34 @@ jobs:
       - run: pnpm run build
       - run: pnpm run check-exports
       - run: pnpm audit --prod
+
+  # Merging to main releases whatever version package.json has (see release.yml),
+  # so a PR that changes the library must bump the version and describe it in CHANGELOG.md
+  version-bump:
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Library changes come with a new version and a changelog entry
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          MERGE_BASE=$(git merge-base "$BASE_SHA" HEAD)
+          if git diff --quiet "$MERGE_BASE" HEAD -- src; then
+            echo "No library changes."
+            exit 0
+          fi
+          BASE_VERSION=$(git show "$MERGE_BASE:package.json" | node -p "JSON.parse(require('fs').readFileSync(0)).version")
+          HEAD_VERSION=$(node -p "require('./package.json').version")
+          if [ "$BASE_VERSION" = "$HEAD_VERSION" ]; then
+            echo "::error file=package.json::This PR changes src/ but keeps version $HEAD_VERSION. Bump the version in package.json (patch for fixes, minor for features while on 0.x) so merging releases it."
+            exit 1
+          fi
+          if ! grep -q "^## $HEAD_VERSION" CHANGELOG.md; then
+            echo "::error file=CHANGELOG.md::Add a '## $HEAD_VERSION' section to CHANGELOG.md. It becomes the GitHub release notes."
+            exit 1
+          fi
+          echo "Version $BASE_VERSION -> $HEAD_VERSION, with a changelog entry."

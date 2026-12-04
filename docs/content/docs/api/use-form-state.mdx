@@ -60,6 +60,7 @@ Only for reading a form from outside its provider. See [FormProvider](/docs/api/
 | `isSubmitSuccessful` | `boolean`       | The last submit passed validation and `onSubmit` didn't resolve to `false` or reject.        |
 | `submitCount`        | `number`        | How many times the form has been submitted.                                                  |
 | `isValidating`       | `boolean`       | An async validator is running, for a field, a field array or a submit.                       |
+| `isPending`          | `boolean`       | Work passed to `trackPending` (like an upload) is running.                                   |
 | `isValid`            | `boolean`       | No field or field array has an error, and the form schema passes.                            |
 | `isDirty`            | `boolean`       | The values differ from the initial values.                                                   |
 | `errors`             | `IFieldError[]` | Every current field and field array error, including ones not shown yet.                     |

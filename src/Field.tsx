@@ -16,6 +16,10 @@ export interface IFieldRenderProps {
   isDirty: boolean;
   /** Attach to the input so the form can focus it when a submit fails */
   ref: (element: any) => void;
+  /** Work tracked with trackPending (e.g. an upload) is running */
+  isPending: boolean;
+  /** Marks the field as pending until the promise settles, and returns the promise unchanged */
+  trackPending: <P extends PromiseLike<any>>(promise: P) => P;
 }
 
 type RenderProps = (props: IFieldRenderProps) => ReactNode;
@@ -62,6 +66,8 @@ export const Field = (props: IFieldComponentProps) => {
     isValidating,
     isDirty,
     ref,
+    isPending,
+    trackPending,
   } = useField({
     name,
     ancestors,
@@ -107,6 +113,8 @@ export const Field = (props: IFieldComponentProps) => {
           isValidating,
           isDirty,
           ref,
+          isPending,
+          trackPending,
         })}
       </>
     );

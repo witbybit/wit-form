@@ -58,7 +58,7 @@ export function Footer() {
             <Logo />
           </Link>
           <p className="max-w-xs text-sm text-pretty text-fd-muted-foreground">
-            Headless React forms that stay fast at thousands of fields.
+            The fast React form library, with everything built in.
           </p>
           <a
             href={repoUrl}

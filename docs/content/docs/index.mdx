@@ -11,8 +11,9 @@ Each field keeps its state in its own atom, so typing in one field re-renders on
 - **Live values without re-renders:** watch specific fields, a column of a field array, or the whole form from any component.
 - **Form state:** `isValid`, `isDirty`, `isSubmitting`, `submitCount` and more. Components re-render only for the flags they read.
 - **Type-safe field names:** `createFormHooks<Values>()` checks every name, including fields in list rows.
+- **Uploads and other async work:** `trackPending` marks a field as pending, and submit waits for it.
 - **Initial values, resets, server errors and focus on the first invalid field** built in.
-- **TypeScript** types included, ESM-only, about 10 kB gzipped.
+- **TypeScript** types included, ESM-only, about 11 kB gzipped.
 
 ```sh
 pnpm add wit-form jotai

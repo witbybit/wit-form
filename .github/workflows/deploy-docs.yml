@@ -8,6 +8,8 @@ on:
       # The docs examples import the library straight from src/
       - 'src/**'
       - 'pnpm-lock.yaml'
+      # The landing page shows the version from package.json
+      - 'package.json'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:

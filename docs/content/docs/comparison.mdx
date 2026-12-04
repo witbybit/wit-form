@@ -13,7 +13,7 @@ Each of these libraries makes different trade-offs. This page tries to show them
 | ------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------- |
 | 🧠 **State model**                   | One Jotai atom per field                                                                      | Uncontrolled inputs (refs) + proxy state                     | Controlled, one store with selectors                |
 | ⚡ **Typing re-renders**             | ✅ That field and its watchers                                                                | ✅ Nothing for native inputs, or the one `Controller`        | ✅ That `form.Field` and its subscribers            |
-| 📦 **Size (min + gzip)**             | ✅ ~10 kB, plus ~4 kB for Jotai                                                               | ~15 kB                                                       | ~19 kB                                              |
+| 📦 **Size (min + gzip)**             | ✅ ~11 kB, plus ~4 kB for Jotai                                                               | ~15 kB                                                       | ~19 kB                                              |
 | 🔗 **Runtime dependencies**          | Jotai (peer)                                                                                  | ✅ None                                                      | TanStack Store packages                             |
 | ⏳ **Async validation**              | ✅ Yes, with built-in debounce                                                                | ✅ Yes                                                       | ✅ Yes, with built-in debounce                      |
 | 📐 **Schema validation**             | ✅ Standard Schema built in (Zod, Valibot, ArkType, Yup 1.7+)                                 | ✅ Zod, Yup, Valibot and others via `@hookform/resolvers`    | ✅ Standard Schema built in (Zod, Valibot, ArkType) |
@@ -23,6 +23,7 @@ Each of these libraries makes different trade-offs. This page tries to show them
 | 🔀 **Array operations**              | ✅ append, prepend, insert, update, swap, move, remove, clear, replace                        | append, prepend, insert, update, swap, move, remove, replace | append, insert, remove, swap, move, replace         |
 | 📊 **Form state flags**              | ✅ `isValid`, `isDirty`, `isSubmitted`, `submitCount`…, re-render only for the flags you read | ✅ Same set, re-render only for the flags you read           | ✅ Same set, via selectors                          |
 | 🎯 **Focus the first invalid field** | ✅ Yes, `shouldFocusError`                                                                    | ✅ Yes, `shouldFocusError`                                   | ⚠️ Do it yourself in `onSubmitInvalid`              |
+| 📤 **Submit waits for uploads**      | ✅ Yes, `trackPending` marks a field pending and `handleSubmit` waits for it                  | ❌ No, track the upload and block submit yourself            | ❌ No, track the upload and block submit yourself   |
 | 🙈 **Value of an unmounted field**   | Discarded (opt out with `skipUnregister`)                                                     | Kept (opt in to drop with `shouldUnregister`)                | Kept                                                |
 | 🏷️ **Extra data next to a value**    | ✅ Yes, `extraInfo`                                                                           | ❌ No                                                        | ❌ No                                               |
 | 👀 **Watch one column of an array**  | ✅ Yes, `useFieldArrayColumnWatch`                                                            | ⚠️ Watch the whole array, or each cell by name               | ✅ Subscribe with a selector                        |
@@ -106,5 +107,5 @@ A typed form library with the deepest type inference of the three: names and val
 - **Forms with many custom inputs** that need to be controlled anyway.
 - **Forms validated by a schema**, where one Zod, Valibot or ArkType schema should drive every field's error. See the [Schema Rules example](/docs/examples/validation/schema-rules).
 - **Forms with lots of conditional fields**, where hidden fields shouldn't end up in the submitted values.
-- **Apps that already use Jotai**, where the extra cost is about 10 kB.
+- **Apps that already use Jotai**, where the extra cost is about 11 kB.
 - **Apps moving off react-recoil-form**: it's a drop-in replacement. See [Migrating](/docs/guides/migrating).
