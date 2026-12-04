@@ -13,6 +13,12 @@ Each version's section becomes its GitHub release notes. Merging a version bump 
 ### Changed
 
 - Calling `handleSubmit` again while a submit is waiting, validating or running an async `onSubmit` returns that submit instead of starting another, so a double click submits once.
+- Smaller bundle: apps only include the internal state they use, and `FormProvider` on its own is about 2.3 kB gzipped instead of 3.9 kB.
+- `useFormContext` also returns `validateFields` and `validateFieldsAsync`, and its `resetInitialValues` now clears schema and form errors like `useForm`'s does.
+
+### Fixed
+
+- `useFieldArray`'s `append` used outdated `ancestors` when they changed between renders.
 
 ## 0.2.0
 
