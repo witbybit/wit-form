@@ -2,6 +2,17 @@
 
 Each version's section becomes its GitHub release notes. Merging a version bump to `main` publishes it to npm.
 
+## 0.3.2
+
+### Changed
+
+- Smaller bundle: apps only include the internal state they use, and `FormProvider` on its own is about 2.3 kB gzipped instead of 3.9 kB.
+- `useFormContext` also returns `validateFields` and `validateFieldsAsync`, and its `resetInitialValues` now clears schema and form errors like `useForm`'s does.
+
+### Fixed
+
+- `useFieldArray`'s `append` used outdated `ancestors` when they changed between renders.
+
 ## 0.3.1
 
 ### Fixed
