@@ -2,6 +2,13 @@
 
 Each version's section becomes its GitHub release notes. Merging a version bump to `main` publishes it to npm.
 
+## 0.3.1
+
+### Fixed
+
+- A field could lose a value set from code (`setFieldValues`, `setValue`) and go back to its initial value or `defaultValue`, when it re-rendered right after the value was set. This happened on React 18: the field decided whether to initialize from the value of its last render, which could be older than the value just set. It now checks the current value. `useFieldArray` checks the current value the same way.
+- CI also runs the tests on React 18.
+
 ## 0.3.0
 
 ### Added

@@ -212,6 +212,13 @@ export function useField<D = any, E = any>(props: IFieldProps<D>) {
           type: 'field',
           formId,
         });
+        // The effect that calls this decides from the value of the last render, which can be older than
+        // the store (e.g. React 18 renders again before a value set with setFieldValues reaches this
+        // component). If the field was already initialized for these initial values, initializing again
+        // would overwrite that value.
+        if (get(fieldAtom).initVer >= initialValues.version) {
+          return;
+        }
         set(fieldAtom, (val) =>
           Object.assign({}, val, {
             validate: fieldValidate,
@@ -1224,6 +1231,14 @@ export function useFieldArray(props: IFieldArrayProps) {
     ({ set, get, reset }) =>
       () => {
         const initialValues = get(formInitialValuesAtom(formId));
+        // Like useField: the last render can be older than the store, and initializing the rows again
+        // would drop rows added or set since
+        if (
+          (get(fieldArrayAtom) as IFieldArrayAtomValue).initVer >=
+          initialValues.version
+        ) {
+          return;
+        }
         const objPath = getFullObjectPath(
           {
             name,
